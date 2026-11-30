@@ -1,14 +1,21 @@
 import { useState } from 'react'
 import { Alert, Badge, Button, Card, Drawer, Field, inputClass, PageHeader, Toast, useToast } from '../../components/ui'
 import { apartmentService } from '../../services/apartmentService'
+import { authService } from '../../services/authService'
 import { ApartmentMembers, DetailRows, ErrorState, FormModal, LoadingState, PagedTable, SearchPicker } from '../apartments/ListParts'
 import { dateText, todayText, useAsync, usePagedList, useSubmit } from '../apartments/listUtils'
+import { MyResidence } from './MyResidence'
 
 const phonePattern = /^\+?\d{8,14}$/
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const householdStatus = household => (household.isActive ? 'Đang hoạt động' : 'Ngừng')
 
 export function ResidentsPage() {
+  // Cư dân chỉ xem dữ liệu của mình; backend vẫn là nơi kiểm tra quyền
+  return authService.getUserRole() === 'RESIDENT' ? <MyResidence /> : <StaffResidents />
+}
+
+function StaffResidents() {
   const [tab, setTab] = useState('households')
   const tabClass = name => `rounded-ui px-4 py-2 text-sm font-semibold ${tab === name ? 'bg-soft text-soft-ink' : 'text-mute'}`
   return <div className="space-y-4">

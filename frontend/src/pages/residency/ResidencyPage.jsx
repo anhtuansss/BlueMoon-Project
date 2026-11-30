@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { Alert, Badge, Button, Card, Drawer, Field, inputClass, PageHeader, Toast, useToast } from '../../components/ui'
+import { Link } from 'react-router-dom'
+import { Alert, Badge, Button, Card, Drawer, EmptyState, Field, inputClass, PageHeader, Toast, useToast } from '../../components/ui'
 import { apartmentService } from '../../services/apartmentService'
+import { authService } from '../../services/authService'
 import { DetailRows, ErrorState, FormModal, LoadingState, PagedTable, SearchPicker } from '../apartments/ListParts'
 import { dateText, todayText, useAsync, usePagedList, useSubmit } from '../apartments/listUtils'
 
@@ -18,6 +20,17 @@ function endText(change) {
 }
 
 export function ResidencyPage() {
+  if (authService.getUserRole() !== 'RESIDENT') return <StaffResidency />
+  return <div className="space-y-5">
+    <PageHeader title="Biến động cư trú" description="Lịch sử chuyển đến, chuyển đi, tạm trú và tạm vắng." />
+    <Card>
+      <EmptyState title="Dành cho ban quản lý" text="Cần khai báo tạm trú hoặc tạm vắng, vui lòng liên hệ ban quản lý." />
+      <p className="pb-6 text-center text-sm"><Link to="/residents" className="font-semibold text-soft-ink">Xem hồ sơ của tôi</Link></p>
+    </Card>
+  </div>
+}
+
+function StaffResidency() {
   const [changeType, setChangeType] = useState('')
   const list = usePagedList(apartmentService.getResidenceChanges, { changeType })
   const [selected, setSelected] = useState(null)
