@@ -4,7 +4,8 @@ import jakarta.persistence.*;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "HouseholdApartment")
+// Viết thường để quy tắc đặt tên của Spring không đổi thành snake_case (bảng HouseholdApartment trong schema)
+@Table(name = "householdapartment")
 public class HouseholdApartment {
 
     @Id
