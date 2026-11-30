@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Alert, Badge, Button, Card, Drawer, Field, inputClass, Modal, PageHeader, Toast, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, Drawer, Field, inputClass, PageHeader, Toast, useToast } from '../../components/ui'
 import { apartmentService } from '../../services/apartmentService'
-import { ApartmentMembers, DetailRows, PagedTable, SearchPicker } from '../apartments/ListParts'
-import { errorText, todayText, usePagedList } from '../apartments/listUtils'
+import { ApartmentMembers, DetailRows, ErrorState, FormModal, LoadingState, PagedTable, SearchPicker } from '../apartments/ListParts'
+import { dateText, todayText, useAsync, usePagedList, useSubmit } from '../apartments/listUtils'
 
 const phonePattern = /^\+?\d{8,14}$/
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -29,6 +29,7 @@ function Households() {
   const [selected, setSelected] = useState(null)
   const [creating, setCreating] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [leaving, setLeaving] = useState(null) // null: đóng, {}: cả hộ, { person }: một thành viên
   const [version, setVersion] = useState(0)
   const { message, show } = useToast()
 
@@ -43,6 +44,15 @@ function Households() {
     setVersion(current => current + 1)
     list.reload()
     show('Đã thêm thành viên.')
+  }
+
+  const movedOut = household => {
+    const { person } = leaving
+    setLeaving(null)
+    setSelected(household)
+    setVersion(current => current + 1)
+    list.reload()
+    show(person ? 'Đã ghi nhận thành viên chuyển đi.' : 'Đã ghi nhận hộ chuyển đi.')
   }
 
   return <div className="space-y-5">
@@ -61,44 +71,62 @@ function Households() {
       {selected && <div className="space-y-5">
         <DetailRows rows={[['Tên hộ', selected.householdName], ['Căn hộ', selected.apartmentNumber], ['Số điện thoại liên hệ', selected.contactPhone], ['Số thành viên', String(selected.memberCount)]]} />
         {selected.apartmentId
-          ? <ApartmentMembers apartmentId={selected.apartmentId} version={version} fetchMembers={apartmentService.getApartmentResidents} />
+          ? <ApartmentMembers apartmentId={selected.apartmentId} version={version} fetchMembers={apartmentService.getApartmentResidents} onRemove={person => setLeaving({ person })} />
           : <p className="text-sm text-mute">Hộ hiện không ở căn hộ nào.</p>}
-        {selected.isActive && <Button onClick={() => setAdding(true)}>+ Thêm thành viên</Button>}
+        {selected.isActive && selected.apartmentId && <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setAdding(true)}>+ Thêm thành viên</Button>
+          <Button variant="danger" onClick={() => setLeaving({})}>Cả hộ chuyển đi</Button>
+        </div>}
+        <HouseholdHistory householdId={selected.householdId} version={version} />
       </div>}
     </Drawer>
     {creating && <HouseholdForm onClose={() => setCreating(false)} onSaved={created} />}
     {adding && <MemberForm household={selected} onClose={() => setAdding(false)} onSaved={memberAdded} />}
+    {leaving && <MoveOutForm household={selected} person={leaving.person} onClose={() => setLeaving(null)} onSaved={movedOut} />}
     <Toast message={message} />
   </div>
 }
 
-/** Gửi biểu mẫu: kiểm tra dữ liệu, gọi API, hiển thị lỗi. */
-function useSubmit(validate, send, onSaved) {
-  const [errors, setErrors] = useState({})
-  const [saving, setSaving] = useState(false)
-  const submit = async event => {
-    event.preventDefault()
-    const next = validate()
-    setErrors(next)
-    if (Object.keys(next).length) return
-    setSaving(true)
-    try {
-      onSaved(await send())
-    } catch (error) {
-      setErrors({ form: errorText(error) })
-      setSaving(false)
-    }
-  }
-  return { errors, saving, submit }
+function HouseholdHistory({ householdId, version }) {
+  const { data, loading, error, reload } = useAsync(() => apartmentService.getHouseholdHistory(householdId), `${householdId}:${version}`)
+  const period = item => `${dateText(item.startDate)} – ${item.endDate ? dateText(item.endDate) : 'nay'}`
+  const rows = (items, keyName, nameName) => <ul className="divide-y divide-line rounded-ui border border-line">{items.map(item => <li key={`${item[keyName]}:${item.startDate}`} className="flex justify-between gap-3 px-3 py-2 text-sm"><span>{item[nameName]}</span><span className="text-mute">{period(item)}</span></li>)}</ul>
+  return <section className="space-y-2">
+    <h3 className="font-bold">Lịch sử cư trú</h3>
+    {loading && <LoadingState />}
+    {error && <ErrorState message={error} onRetry={reload} />}
+    {data && <>
+      <p className="text-xs font-semibold uppercase text-mute">Căn hộ</p>
+      {data.apartments.length ? rows(data.apartments, 'apartmentId', 'apartmentNumber') : <p className="text-sm text-mute">Chưa có.</p>}
+      <p className="text-xs font-semibold uppercase text-mute">Thành viên</p>
+      {data.members.length ? rows(data.members, 'personId', 'fullName') : <p className="text-sm text-mute">Chưa có.</p>}
+    </>}
+  </section>
 }
 
-function FormModal({ title, onClose, form, children }) {
-  return <Modal open title={title} onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button type="submit" form="residents-form" disabled={form.saving}>{form.saving ? 'Đang lưu...' : 'Lưu thông tin'}</Button></>}>
-    <form id="residents-form" onSubmit={form.submit} noValidate className="space-y-4">
-      {form.errors.form && <Alert tone="bad" title="Không thể lưu">{form.errors.form}</Alert>}
-      {children}
-    </form>
-  </Modal>
+function MoveOutForm({ household, person, onClose, onSaved }) {
+  const [effectiveDate, setEffectiveDate] = useState(todayText())
+  const [notes, setNotes] = useState('')
+  const form = useSubmit(() => {
+    const errors = {}
+    if (!effectiveDate) errors.effectiveDate = 'Vui lòng chọn ngày chuyển đi.'
+    else if (effectiveDate > todayText()) errors.effectiveDate = 'Ngày chuyển đi không được ở tương lai.'
+    if (notes.length > 1000) errors.notes = 'Ghi chú tối đa 1000 ký tự.'
+    return errors
+  }, () => {
+    const body = { effectiveDate, notes: notes.trim() }
+    return person
+      ? apartmentService.removeHouseholdMember(household.householdId, person.personId, body)
+      : apartmentService.moveOutHousehold(household.householdId, body)
+  }, onSaved)
+
+  return <FormModal title={person ? `${person.fullName} chuyển đi` : `${household.householdName} chuyển đi`} submitLabel="Xác nhận chuyển đi" onClose={onClose} form={form}>
+    <Alert tone="warn" title="Thao tác này không thể hoàn tác">
+      {person ? 'Người này sẽ rời hộ và lịch sử cư trú được lưu lại.' : 'Toàn bộ thành viên rời căn hộ và hộ chuyển sang ngừng hoạt động. Nếu quay lại, cần tạo hộ mới.'}
+    </Alert>
+    <Field label="Ngày chuyển đi" error={form.errors.effectiveDate}><input type="date" max={todayText()} value={effectiveDate} onChange={event => setEffectiveDate(event.target.value)} className={inputClass} /></Field>
+    <Field label="Ghi chú" error={form.errors.notes}><input value={notes} onChange={event => setNotes(event.target.value)} className={inputClass} placeholder="Không bắt buộc" /></Field>
+  </FormModal>
 }
 
 function HouseholdForm({ onClose, onSaved }) {

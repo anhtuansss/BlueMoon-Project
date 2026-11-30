@@ -10,6 +10,7 @@ import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.ApartmentRepository;
 import com.bluemoon.repository.HouseholdApartmentRepository;
 import com.bluemoon.repository.HouseholdPersonRepository;
+import com.bluemoon.repository.ResidenceChangeRepository;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ApartmentQueryService;
 import com.bluemoon.service.ApartmentService;
@@ -22,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -35,15 +37,18 @@ public class ApartmentServiceImpl implements ApartmentService {
     private final HouseholdApartmentRepository householdApartmentRepository;
     private final HouseholdPersonRepository householdPersonRepository;
     private final ApartmentQueryService apartmentQueryService;
+    private final ResidenceChangeRepository residenceChangeRepository;
 
     public ApartmentServiceImpl(ApartmentRepository apartmentRepository,
                                 HouseholdApartmentRepository householdApartmentRepository,
                                 HouseholdPersonRepository householdPersonRepository,
-                                ApartmentQueryService apartmentQueryService) {
+                                ApartmentQueryService apartmentQueryService,
+                                ResidenceChangeRepository residenceChangeRepository) {
         this.apartmentRepository = apartmentRepository;
         this.householdApartmentRepository = householdApartmentRepository;
         this.householdPersonRepository = householdPersonRepository;
         this.apartmentQueryService = apartmentQueryService;
+        this.residenceChangeRepository = residenceChangeRepository;
     }
 
     @Override
@@ -136,6 +141,11 @@ public class ApartmentServiceImpl implements ApartmentService {
         if (householdApartmentRepository.findActiveByApartmentId(id).isPresent()) {
             throw new AppException("APARTMENT_HAS_ACTIVE_HOUSEHOLD",
                     "Căn hộ đang có hộ gia đình cư trú, cần kết thúc cư trú trước khi ngừng sử dụng",
+                    HttpStatus.CONFLICT);
+        }
+        if (residenceChangeRepository.existsTemporaryResident(id, LocalDate.now())) {
+            throw new AppException("APARTMENT_HAS_TEMPORARY_RESIDENT",
+                    "Căn hộ đang có người tạm trú, chỉ ngừng sử dụng được khi đợt tạm trú đã kết thúc",
                     HttpStatus.CONFLICT);
         }
         apartment.setIsActive(false);

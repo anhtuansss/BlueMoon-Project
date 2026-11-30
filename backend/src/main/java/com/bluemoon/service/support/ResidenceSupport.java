@@ -56,6 +56,22 @@ public final class ResidenceSupport {
         return requested;
     }
 
+    /** Ngày kết thúc cư trú: mặc định hôm nay, không ở tương lai, không trước ngày bắt đầu. */
+    public static LocalDate resolveEndDate(LocalDate requested, LocalDate startDate) {
+        LocalDate endDate = requested == null ? LocalDate.now() : requested;
+        if (endDate.isAfter(LocalDate.now())) {
+            throw invalidEndDate("Ngày kết thúc không được ở tương lai");
+        }
+        if (endDate.isBefore(startDate)) {
+            throw invalidEndDate("Ngày kết thúc không được trước ngày bắt đầu");
+        }
+        return endDate;
+    }
+
+    public static AppException invalidEndDate(String message) {
+        return new AppException("INVALID_END_DATE", message, HttpStatus.BAD_REQUEST);
+    }
+
     public static ApartmentDto toDto(Apartment apartment) {
         return new ApartmentDto(
                 String.valueOf(apartment.getApartmentId()),

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Card, EmptyState, inputClass } from '../../components/ui'
+import { Alert, Button, Card, EmptyState, inputClass, Modal } from '../../components/ui'
 import { useAsync, useDebounced } from './listUtils'
 
 export function LoadingState() {
@@ -8,6 +8,16 @@ export function LoadingState() {
 
 export function ErrorState({ message, onRetry }) {
   return <div className="space-y-3 p-4"><Alert tone="bad" title="Không tải được dữ liệu">{message}</Alert><Button size="sm" variant="secondary" onClick={onRetry}>Thử lại</Button></div>
+}
+
+/** Hộp thoại chứa biểu mẫu dùng với useSubmit. */
+export function FormModal({ title, onClose, form, submitLabel = 'Lưu thông tin', children }) {
+  return <Modal open title={title} onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Hủy</Button><Button type="submit" form="modal-form" disabled={form.saving}>{form.saving ? 'Đang lưu...' : submitLabel}</Button></>}>
+    <form id="modal-form" onSubmit={form.submit} noValidate className="space-y-4">
+      {form.errors.form && <Alert tone="bad" title="Không thể lưu">{form.errors.form}</Alert>}
+      {children}
+    </form>
+  </Modal>
 }
 
 /** Bảng phân trang với đủ ba trạng thái: đang tải, lỗi, rỗng. */
@@ -34,14 +44,14 @@ export function DetailRows({ rows }) {
 }
 
 /** Thành viên hiện tại của hộ đang ở một căn hộ. `version` đổi thì tải lại. */
-export function ApartmentMembers({ apartmentId, version = 0, fetchMembers }) {
+export function ApartmentMembers({ apartmentId, version = 0, fetchMembers, onRemove }) {
   const { data, loading, error, reload } = useAsync(() => fetchMembers(apartmentId, { size: 100 }), `${apartmentId}:${version}`)
   return <section>
     <h3 className="mb-2 font-bold">Cư dân hiện tại</h3>
     {loading && <LoadingState />}
     {error && <ErrorState message={error} onRetry={reload} />}
     {data && data.items.length === 0 && <p className="text-sm text-mute">Chưa có cư dân.</p>}
-    {data && data.items.length > 0 && <ul className="divide-y divide-line rounded-ui border border-line">{data.items.map(person => <li key={person.personId} className="px-3 py-2 text-sm"><b className="block">{person.fullName}</b><span className="text-mute">{person.phone || 'Chưa có số điện thoại'}</span></li>)}</ul>}
+    {data && data.items.length > 0 && <ul className="divide-y divide-line rounded-ui border border-line">{data.items.map(person => <li key={person.personId} className="flex items-center justify-between gap-3 px-3 py-2 text-sm"><div><b className="block">{person.fullName}</b><span className="text-mute">{person.phone || 'Chưa có số điện thoại'}</span></div>{onRemove && <Button size="sm" variant="ghost" onClick={() => onRemove(person)}>Chuyển đi</Button>}</li>)}</ul>}
     {data && data.totalElements > data.items.length && <p className="mt-2 text-xs text-mute">Đang hiển thị {data.items.length}/{data.totalElements} người.</p>}
   </section>
 }

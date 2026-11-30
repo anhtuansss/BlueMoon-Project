@@ -8,6 +8,7 @@ import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.ApartmentRepository;
 import com.bluemoon.repository.HouseholdApartmentRepository;
 import com.bluemoon.repository.HouseholdPersonRepository;
+import com.bluemoon.repository.ResidenceChangeRepository;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ApartmentQueryService;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ class ApartmentServiceImplTest {
     @Mock HouseholdApartmentRepository householdApartmentRepository;
     @Mock HouseholdPersonRepository householdPersonRepository;
     @Mock ApartmentQueryService apartmentQueryService;
+    @Mock ResidenceChangeRepository residenceChangeRepository;
     @InjectMocks ApartmentServiceImpl service;
 
     private final UserPrincipal staff = new UserPrincipal(1L, 1L, "nv", "", "NV");
@@ -115,6 +117,20 @@ class ApartmentServiceImplTest {
         AppException ex = assertThrows(AppException.class, () -> service.deactivateApartment(5L));
 
         assertEquals("APARTMENT_HAS_ACTIVE_HOUSEHOLD", ex.getErrorCode());
+        assertEquals(409, ex.getStatus().value());
+        assertTrue(apartment.getIsActive());
+    }
+
+    @Test
+    void cannotDeactivateApartmentWithTemporaryResident() {
+        Apartment apartment = new Apartment("A-101", BigDecimal.TEN);
+        when(apartmentRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(apartment));
+        when(householdApartmentRepository.findActiveByApartmentId(5L)).thenReturn(Optional.empty());
+        when(residenceChangeRepository.existsTemporaryResident(eq(5L), any())).thenReturn(true);
+
+        AppException ex = assertThrows(AppException.class, () -> service.deactivateApartment(5L));
+
+        assertEquals("APARTMENT_HAS_TEMPORARY_RESIDENT", ex.getErrorCode());
         assertEquals(409, ex.getStatus().value());
         assertTrue(apartment.getIsActive());
     }

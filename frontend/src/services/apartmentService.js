@@ -77,6 +77,31 @@ export const apartmentService = {
   async addHouseholdMember(householdId, data) {
     return apiClient.post(`/households/${householdId}/members`, data);
   },
+
+  // Biến động cư trú (F04)
+  async moveOutHousehold(householdId, data) {
+    return apiClient.post(`/households/${householdId}/move-out`, data);
+  },
+
+  async removeHouseholdMember(householdId, personId, data) {
+    return apiClient.post(`/households/${householdId}/members/${personId}/move-out`, data);
+  },
+
+  async getHouseholdHistory(householdId) {
+    return apiClient.get(`/households/${householdId}/history`);
+  },
+
+  async getResidenceChanges(params) {
+    return apiClient.get(`/residence-changes${toQuery(params)}`);
+  },
+
+  async createResidenceChange(data) {
+    return apiClient.post('/residence-changes', data);
+  },
+
+  async endResidenceChange(id, data) {
+    return apiClient.post(`/residence-changes/${id}/end`, data);
+  },
 };
 
 export default apartmentService;

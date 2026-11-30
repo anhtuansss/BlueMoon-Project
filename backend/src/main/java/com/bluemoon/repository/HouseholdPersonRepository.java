@@ -32,4 +32,11 @@ public interface HouseholdPersonRepository extends JpaRepository<HouseholdPerson
               AND (hp.endDate IS NULL OR hp.endDate > :startDate)
             """)
     boolean existsOverlapForPerson(@Param("personId") Long personId, @Param("startDate") LocalDate startDate);
+
+    List<HouseholdPerson> findByHousehold_HouseholdIdAndEndDateIsNull(Long householdId);
+
+    Optional<HouseholdPerson> findByHousehold_HouseholdIdAndPerson_PersonIdAndEndDateIsNull(Long householdId,
+                                                                                            Long personId);
+
+    List<HouseholdPerson> findByHousehold_HouseholdIdOrderByStartDateDescHouseholdPersonIdDesc(Long householdId);
 }

@@ -9,6 +9,31 @@ export function errorText(error) {
   return error?.message || 'Đã xảy ra lỗi.'
 }
 
+/** Gửi biểu mẫu: kiểm tra dữ liệu, gọi API, hiển thị lỗi. */
+export function useSubmit(validate, send, onSaved) {
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  const submit = async event => {
+    event.preventDefault()
+    const next = validate()
+    setErrors(next)
+    if (Object.keys(next).length) return
+    setSaving(true)
+    try {
+      onSaved(await send())
+    } catch (error) {
+      setErrors({ form: errorText(error) })
+      setSaving(false)
+    }
+  }
+  return { errors, saving, submit }
+}
+
+/** YYYY-MM-DD -> DD/MM/YYYY. */
+export function dateText(value) {
+  return value ? value.split('-').reverse().join('/') : ''
+}
+
 /** Ngày hôm nay theo giờ máy người dùng, dạng YYYY-MM-DD. */
 export function todayText() {
   const now = new Date()

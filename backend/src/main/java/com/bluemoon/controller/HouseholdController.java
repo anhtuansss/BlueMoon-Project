@@ -3,13 +3,17 @@ package com.bluemoon.controller;
 import com.bluemoon.dto.household.AddHouseholdMemberRequest;
 import com.bluemoon.dto.household.CreateHouseholdRequest;
 import com.bluemoon.dto.household.HouseholdDto;
+import com.bluemoon.dto.household.HouseholdHistoryDto;
+import com.bluemoon.dto.household.MoveOutRequest;
 import com.bluemoon.dto.response.ApiResponse;
 import com.bluemoon.dto.response.PageResponse;
+import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.HouseholdService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -50,8 +54,33 @@ public class HouseholdController {
     @PostMapping("/{householdId}/members")
     public ResponseEntity<ApiResponse<HouseholdDto>> addMember(
             @PathVariable Long householdId,
-            @Valid @RequestBody AddHouseholdMemberRequest request) {
-        HouseholdDto updated = householdService.addMember(householdId, request);
+            @Valid @RequestBody AddHouseholdMemberRequest request,
+            @AuthenticationPrincipal UserPrincipal user) {
+        HouseholdDto updated = householdService.addMember(householdId, request, user.getAccountId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(updated));
+    }
+
+    @PostMapping("/{householdId}/move-out")
+    public ResponseEntity<ApiResponse<HouseholdDto>> moveOut(
+            @PathVariable Long householdId,
+            @Valid @RequestBody MoveOutRequest request,
+            @AuthenticationPrincipal UserPrincipal user) {
+        return ResponseEntity.ok(ApiResponse.success(
+                householdService.moveOut(householdId, request, user.getAccountId())));
+    }
+
+    @PostMapping("/{householdId}/members/{personId}/move-out")
+    public ResponseEntity<ApiResponse<HouseholdDto>> removeMember(
+            @PathVariable Long householdId,
+            @PathVariable Long personId,
+            @Valid @RequestBody MoveOutRequest request,
+            @AuthenticationPrincipal UserPrincipal user) {
+        return ResponseEntity.ok(ApiResponse.success(
+                householdService.removeMember(householdId, personId, request, user.getAccountId())));
+    }
+
+    @GetMapping("/{householdId}/history")
+    public ResponseEntity<ApiResponse<HouseholdHistoryDto>> history(@PathVariable Long householdId) {
+        return ResponseEntity.ok(ApiResponse.success(householdService.history(householdId)));
     }
 }
