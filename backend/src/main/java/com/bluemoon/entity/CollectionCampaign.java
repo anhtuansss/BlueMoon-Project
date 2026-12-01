@@ -8,7 +8,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "CollectionCampaign")
+@Table(name = "CollectionCampaign", uniqueConstraints = {
+    @UniqueConstraint(name = "uq_campaign_fee_type_period", columnNames = {"fee_type_id", "fee_period"})
+})
 public class CollectionCampaign {
 
     @Id
@@ -54,7 +56,12 @@ public class CollectionCampaign {
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now();
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+        if (status == null) {
+            status = CampaignStatus.DRAFT;
+        }
     }
 
     public CollectionCampaign() {}

@@ -45,7 +45,12 @@ public class DonationCampaign {
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now();
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+        if (status == null) {
+            status = DonationStatus.DRAFT;
+        }
     }
 
     public DonationCampaign() {}

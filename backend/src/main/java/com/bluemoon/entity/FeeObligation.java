@@ -6,7 +6,8 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "FeeObligation", uniqueConstraints = {
-    @UniqueConstraint(name = "uq_obligation_campaign_apartment", columnNames = {"campaign_id", "apartment_id"})
+    @UniqueConstraint(name = "uq_obligation_campaign_apartment", columnNames = {"campaign_id", "apartment_id"}),
+    @UniqueConstraint(name = "uq_obligation_id_apartment", columnNames = {"obligation_id", "apartment_id"})
 })
 public class FeeObligation {
 
@@ -42,7 +43,12 @@ public class FeeObligation {
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now();
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+        if (paymentStatus == null) {
+            paymentStatus = PaymentStatus.UNPAID;
+        }
     }
 
     public FeeObligation() {}

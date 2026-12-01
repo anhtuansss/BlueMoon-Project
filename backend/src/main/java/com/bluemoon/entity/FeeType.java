@@ -5,7 +5,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "FeeType")
+@Table(name = "FeeType", uniqueConstraints = {
+    @UniqueConstraint(name = "uq_fee_type_name", columnNames = {"fee_name"})
+})
 public class FeeType {
 
     @Id
@@ -32,7 +34,12 @@ public class FeeType {
     private LocalDateTime createdAt;
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now();
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+        if (isActive == null) {
+            isActive = true;
+        }
     }
 
     public FeeType() {}
