@@ -1,9 +1,10 @@
 package com.bluemoon.controller;
 
-import com.bluemoon.dto.response.ApiResponse;
 import com.bluemoon.dto.fee.*;
+import com.bluemoon.dto.response.ApiResponse;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.FeeCampaignService;
+import com.bluemoon.service.FeeObligationQueryService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,23 +15,19 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /**
- * Controller cho Quản lý khoản thu và đợt thu phí (Thành viên 3 - Long - F05).
+ * Controller cho Quản lý đợt thu phí và nghĩa vụ phí bắt buộc (Module F05 - Long).
  */
 @RestController
 @RequestMapping("/api/v1")
 public class FeeCampaignController {
 
     private final FeeCampaignService feeCampaignService;
+    private final FeeObligationQueryService feeObligationQueryService;
 
-    public FeeCampaignController(FeeCampaignService feeCampaignService) {
+    public FeeCampaignController(FeeCampaignService feeCampaignService,
+                                 FeeObligationQueryService feeObligationQueryService) {
         this.feeCampaignService = feeCampaignService;
-    }
-
-    @GetMapping("/fee-types")
-    @PreAuthorize("hasAnyRole('BQT', 'NV')")
-    public ResponseEntity<ApiResponse<List<FeeTypeDto>>> getFeeTypes() {
-        List<FeeTypeDto> feeTypes = feeCampaignService.getActiveFeeTypes();
-        return ResponseEntity.ok(ApiResponse.success(feeTypes));
+        this.feeObligationQueryService = feeObligationQueryService;
     }
 
     @PostMapping("/fee-campaigns/preview")
@@ -54,19 +51,20 @@ public class FeeCampaignController {
     }
 
     @GetMapping("/fee-campaigns")
-    @PreAuthorize("hasAnyRole('BQT', 'NV', 'CU_DAN')")
+    @PreAuthorize("hasAnyRole('BQT', 'NV', 'RESIDENT')")
     public ResponseEntity<ApiResponse<List<FeeCampaignResponse>>> getFeeCampaigns() {
         List<FeeCampaignResponse> campaigns = feeCampaignService.getCampaigns();
         return ResponseEntity.ok(ApiResponse.success(campaigns));
     }
 
     @GetMapping("/fee-obligations")
-    @PreAuthorize("hasAnyRole('BQT', 'NV', 'CU_DAN')")
+    @PreAuthorize("hasAnyRole('BQT', 'NV', 'RESIDENT')")
     public ResponseEntity<ApiResponse<List<FeeObligationDto>>> getFeeObligations(
             @RequestParam(required = false) Long campaignId,
-            @RequestParam(required = false) Long apartmentId
+            @RequestParam(required = false) Long apartmentId,
+            @AuthenticationPrincipal UserPrincipal viewer
     ) {
-        List<FeeObligationDto> obligations = feeCampaignService.getObligations(campaignId, apartmentId);
+        List<FeeObligationDto> obligations = feeObligationQueryService.getObligationsForViewer(viewer, campaignId, apartmentId);
         return ResponseEntity.ok(ApiResponse.success(obligations));
     }
 }

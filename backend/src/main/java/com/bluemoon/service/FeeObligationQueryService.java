@@ -14,4 +14,6 @@ public interface FeeObligationQueryService {
     PayableObligationSnapshot getPayableObligation(Long obligationId);
     FeeObligationDto getObligationById(UserPrincipal viewer, Long obligationId);
     List<FeeObligationDto> getObligationsForViewer(UserPrincipal viewer, Long campaignId, Long apartmentId);
+    void markObligationAsPaid(Long obligationId, Long paymentId);
+    void revertObligationPayment(Long obligationId);
 }

@@ -95,6 +95,18 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void markObligationAsPaid(Long obligationId, Long paymentId) {
+        markPaid(obligationId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void revertObligationPayment(Long obligationId) {
+        recalculateAfterReversal(obligationId);
+    }
+
+    @Override
     @Transactional
     public FeeObligation.PaymentStatus recalculateAfterReversal(Long obligationId) {
         FeeObligation obligation = findObligationOrThrow(obligationId);

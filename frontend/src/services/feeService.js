@@ -4,9 +4,20 @@ import apiClient from './apiClient';
  * Service cho Khoản thu, Đợt thu phí & Nghĩa vụ phí (Thành viên 3 - Long - F05).
  */
 export const feeService = {
-  // Lấy danh sách loại phí
-  async getFeeTypes() {
-    return apiClient.get('/fee-types');
+  // Lấy danh sách loại phí bắt buộc
+  async getFeeTypes(includeInactive = false) {
+    const query = includeInactive ? '?includeInactive=true' : '';
+    return apiClient.get(`/fee-types${query}`);
+  },
+
+  // Chi tiết một loại phí
+  async getFeeTypeById(feeTypeId) {
+    return apiClient.get(`/fee-types/${feeTypeId}`);
+  },
+
+  // Cập nhật đơn giá mặc định (chỉ BQT)
+  async updateDefaultUnitPrice(feeTypeId, defaultUnitPrice) {
+    return apiClient.patch(`/fee-types/${feeTypeId}/default-price`, { defaultUnitPrice });
   },
 
   // Xem trước danh sách nghĩa vụ phí khi tạo đợt thu
