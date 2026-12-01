@@ -1,5 +1,7 @@
 package com.bluemoon.dto.fee;
 
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
@@ -11,9 +13,12 @@ public class CreateFeeCampaignRequest {
     private Long feeTypeId;
 
     @NotBlank(message = "campaignName không được để trống")
+    @Size(max = 150, message = "campaignName tối đa 150 ký tự")
     private String campaignName;
 
-    private String feePeriod; // 'YYYY-MM'
+    @NotBlank(message = "feePeriod không được để trống")
+    @Pattern(regexp = "^[0-9]{4}-(0[1-9]|1[0-2])$", message = "feePeriod phải theo định dạng YYYY-MM")
+    private String feePeriod;
 
     @NotNull(message = "collectionStartDate không được để trống")
     private LocalDate collectionStartDate;

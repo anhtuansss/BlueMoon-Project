@@ -26,37 +26,24 @@ public class FeeTypeDataSeeder implements CommandLineRunner {
     @Override
     public void run(String... args) {
         if (feeTypeRepository.count() == 0) {
-            log.info("Khởi tạo dữ liệu mặc định cho fee_type...");
+            log.info("Khởi tạo dữ liệu mặc định cho FeeType...");
 
-            FeeType serviceFee = new FeeType();
-            serviceFee.setCode("PHI_DICH_VU");
-            serviceFee.setName("Phí dịch vụ chung cư");
-            serviceFee.setCategory(FeeType.FeeCategory.MANDATORY_SERVICE);
-            serviceFee.setChargingMethod(FeeType.ChargingMethod.PER_SQM);
-            serviceFee.setDefaultUnitPrice(new BigDecimal("2500.00"));
-            serviceFee.setIsActive(true);
-            serviceFee.setDescription("Phí dịch vụ cơ bản thu theo diện tích căn hộ (2,500 đ/m2/tháng)");
-
-            FeeType managementFee = new FeeType();
-            managementFee.setCode("PHI_QUAN_LY");
-            managementFee.setName("Phí quản lý chung cư");
-            managementFee.setCategory(FeeType.FeeCategory.MANDATORY_MANAGEMENT);
-            managementFee.setChargingMethod(FeeType.ChargingMethod.PER_SQM);
-            managementFee.setDefaultUnitPrice(new BigDecimal("7000.00"));
-            managementFee.setIsActive(true);
-            managementFee.setDescription("Phí quản lý vận hành thu theo diện tích căn hộ (7,000 đ/m2/tháng)");
-
-            FeeType donationFee = new FeeType();
-            donationFee.setCode("QUY_TU_THIEN");
-            donationFee.setName("Quỹ từ thiện / Đóng góp vì người nghèo");
-            donationFee.setCategory(FeeType.FeeCategory.DONATION);
-            donationFee.setChargingMethod(FeeType.ChargingMethod.VOLUNTARY);
-            donationFee.setDefaultUnitPrice(null);
-            donationFee.setIsActive(true);
-            donationFee.setDescription("Quỹ đóng góp tự nguyện của cư dân, không áp đặt định mức bắt buộc");
-
-            feeTypeRepository.saveAll(List.of(serviceFee, managementFee, donationFee));
-            log.info("Đã seed thành công 3 loại khoản thu mặc định.");
+            // Đóng góp tự nguyện nằm ở bảng DonationCampaign, FeeType chỉ chứa phí bắt buộc
+            feeTypeRepository.saveAll(List.of(
+                    feeType("Phí dịch vụ chung cư", "2500.00",
+                            "Phí dịch vụ cơ bản thu theo diện tích căn hộ (2,500 đ/m2/tháng)"),
+                    feeType("Phí quản lý chung cư", "7000.00",
+                            "Phí quản lý vận hành thu theo diện tích căn hộ (7,000 đ/m2/tháng)")));
+            log.info("Đã seed thành công 2 loại khoản thu mặc định.");
         }
+    }
+
+    private static FeeType feeType(String name, String unitPrice, String description) {
+        FeeType feeType = new FeeType();
+        feeType.setName(name);
+        feeType.setDefaultUnitPrice(new BigDecimal(unitPrice));
+        feeType.setUnit("VND/m2/tháng");
+        feeType.setDescription(description);
+        return feeType;
     }
 }

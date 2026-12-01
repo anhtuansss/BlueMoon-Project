@@ -2,10 +2,12 @@ package com.bluemoon.service.impl;
 
 import com.bluemoon.dto.response.BillableApartmentSnapshot;
 import com.bluemoon.dto.fee.*;
+import com.bluemoon.entity.Payment;
 import com.bluemoon.entity.CollectionCampaign;
 import com.bluemoon.entity.FeeObligation;
 import com.bluemoon.entity.FeeType;
 import com.bluemoon.exception.AppException;
+import com.bluemoon.repository.PaymentRepository;
 import com.bluemoon.repository.ApartmentRepository;
 import com.bluemoon.repository.CollectionCampaignRepository;
 import com.bluemoon.repository.FeeObligationRepository;
@@ -33,17 +35,20 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
     private final FeeObligationRepository feeObligationRepository;
     private final ApartmentQueryService apartmentQueryService;
     private final ApartmentRepository apartmentRepository;
+    private final PaymentRepository paymentRepository;
 
     public FeeCampaignServiceImpl(FeeTypeRepository feeTypeRepository,
                                   CollectionCampaignRepository collectionCampaignRepository,
                                   FeeObligationRepository feeObligationRepository,
                                   ApartmentQueryService apartmentQueryService,
-                                  ApartmentRepository apartmentRepository) {
+                                  ApartmentRepository apartmentRepository,
+                                  PaymentRepository paymentRepository) {
         this.feeTypeRepository = feeTypeRepository;
         this.collectionCampaignRepository = collectionCampaignRepository;
         this.feeObligationRepository = feeObligationRepository;
         this.apartmentQueryService = apartmentQueryService;
         this.apartmentRepository = apartmentRepository;
+        this.paymentRepository = paymentRepository;
     }
 
     @Override
@@ -60,11 +65,6 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         // TODO [Long - Week 1]: Hoàn thiện xác thực nghiệp vụ nâng cao cho preview
         FeeType feeType = feeTypeRepository.findById(request.getFeeTypeId())
                 .orElseThrow(() -> new AppException("FEE_TYPE_NOT_FOUND", "Không tìm thấy loại khoản thu", HttpStatus.NOT_FOUND));
-
-        if (feeType.getCategory() == FeeType.FeeCategory.DONATION) {
-            throw new AppException("INVALID_OPERATION", "Khoản thu tự nguyện không tạo nghĩa vụ phí bắt buộc", HttpStatus.BAD_REQUEST);
-        }
-
         BigDecimal unitPrice = request.getCustomUnitPrice() != null ? request.getCustomUnitPrice() : feeType.getDefaultUnitPrice();
         if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
             throw new AppException("INVALID_UNIT_PRICE", "Đơn giá thu phí không hợp lệ", HttpStatus.BAD_REQUEST);
@@ -97,18 +97,15 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
     public FeeCampaignResponse createCampaign(CreateFeeCampaignRequest request, Long currentAccountId) {
         FeeType feeType = feeTypeRepository.findById(request.getFeeTypeId())
                 .orElseThrow(() -> new AppException("FEE_TYPE_NOT_FOUND", "Không tìm thấy loại khoản thu", HttpStatus.NOT_FOUND));
-
-        if (feeType.getCategory() == FeeType.FeeCategory.DONATION) {
-            throw new AppException("INVALID_OPERATION", "Khoản thu tự nguyện không tạo nghĩa vụ phí bắt buộc", HttpStatus.BAD_REQUEST);
+        if (request.getDueDate().isBefore(request.getCollectionStartDate())) {
+            throw new AppException("INVALID_DUE_DATE", "Hạn nộp không được trước ngày bắt đầu thu", HttpStatus.BAD_REQUEST);
         }
 
         // Ràng buộc schema: Không cho phép trùng fee_type_id và fee_period
-        if (request.getFeePeriod() != null) {
-            collectionCampaignRepository.findByFeeTypeIdAndCyclePeriod(feeType.getId(), request.getFeePeriod())
-                    .ifPresent(existing -> {
-                        throw new AppException("DUPLICATE_FEE_CAMPAIGN", "Đợt thu cho loại phí và kỳ này đã tồn tại", HttpStatus.CONFLICT);
-                    });
-        }
+        collectionCampaignRepository.findByFeeTypeIdAndCyclePeriod(feeType.getId(), request.getFeePeriod())
+                .ifPresent(existing -> {
+                    throw new AppException("DUPLICATE_FEE_CAMPAIGN", "Đợt thu cho loại phí và kỳ này đã tồn tại", HttpStatus.CONFLICT);
+                });
 
         BigDecimal unitPrice = request.getCustomUnitPrice() != null ? request.getCustomUnitPrice() : feeType.getDefaultUnitPrice();
         if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
@@ -122,7 +119,7 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         campaign.setAppliedUnitPrice(unitPrice);
         campaign.setStartDate(request.getCollectionStartDate());
         campaign.setDueDate(request.getDueDate());
-        campaign.setStatus(CollectionCampaign.CampaignStatus.OPEN);
+        campaign.setStatus(CollectionCampaign.CampaignStatus.ACTIVE);
         campaign.setNotes(request.getDescription());
         campaign.setCreatedByAccountId(currentAccountId != null ? currentAccountId : 1L);
 
@@ -141,11 +138,9 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
             FeeObligation obligation = new FeeObligation();
             obligation.setCampaignId(savedCampaign.getId());
             obligation.setApartmentId(Long.parseLong(apt.getApartmentId()));
-            obligation.setFeeTypeId(feeType.getId());
             obligation.setAreaSnapshot(area);
             obligation.setUnitPriceSnapshot(unitPrice);
             obligation.setAmountDue(amountDue);
-            obligation.setStatus(FeeObligation.ObligationStatus.UNPAID);
             obligation.setPaymentStatus(FeeObligation.PaymentStatus.UNPAID);
 
             obligations.add(obligation);
@@ -213,17 +208,19 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
             FeeObligationDto dto = new FeeObligationDto();
             dto.setId(o.getId());
             dto.setCampaignId(o.getCampaignId());
-            collectionCampaignRepository.findById(o.getCampaignId()).ifPresent(c -> dto.setCampaignTitle(c.getTitle()));
             dto.setApartmentId(o.getApartmentId());
             apartmentRepository.findById(o.getApartmentId()).ifPresent(a -> dto.setApartmentNumber(a.getApartmentNumber()));
-            dto.setFeeTypeId(o.getFeeTypeId());
-            feeTypeRepository.findById(o.getFeeTypeId()).ifPresent(ft -> dto.setFeeTypeName(ft.getName()));
+            collectionCampaignRepository.findById(o.getCampaignId()).ifPresent(c -> {
+                dto.setCampaignTitle(c.getTitle());
+                dto.setFeeTypeId(c.getFeeTypeId());
+                feeTypeRepository.findById(c.getFeeTypeId()).ifPresent(ft -> dto.setFeeTypeName(ft.getName()));
+            });
             dto.setAreaSnapshot(o.getAreaSnapshot());
             dto.setUnitPriceSnapshot(o.getUnitPriceSnapshot());
             dto.setAmountDue(o.getAmountDue());
-            dto.setStatus(o.getStatus() != null ? o.getStatus().name() : null);
             dto.setPaymentStatus(o.getPaymentStatus() != null ? o.getPaymentStatus().name() : null);
-            dto.setPaidAt(o.getPaidAt());
+            paymentRepository.findFirstByObligationIdAndPaymentStatus(o.getId(), Payment.PaymentStatus.CONFIRMED)
+                    .ifPresent(payment -> dto.setPaidAt(payment.getPaidAt()));
             dto.setCreatedAt(o.getCreatedAt());
             return dto;
         }).collect(Collectors.toList());
@@ -240,10 +237,8 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
     private FeeTypeDto mapFeeTypeToDto(FeeType ft) {
         FeeTypeDto dto = new FeeTypeDto();
         dto.setId(ft.getId());
-        dto.setCode(ft.getCode());
         dto.setName(ft.getName());
-        dto.setCategory(ft.getCategory() != null ? ft.getCategory().name() : null);
-        dto.setChargingMethod(ft.getChargingMethod() != null ? ft.getChargingMethod().name() : null);
+        dto.setUnit(ft.getUnit());
         dto.setDefaultUnitPrice(ft.getDefaultUnitPrice());
         dto.setIsActive(ft.getIsActive());
         dto.setDescription(ft.getDescription());

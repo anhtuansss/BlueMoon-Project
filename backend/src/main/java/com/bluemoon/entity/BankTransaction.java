@@ -1,11 +1,13 @@
 package com.bluemoon.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "bank_transaction")
+@Table(name = "BankTransaction")
 public class BankTransaction {
 
     @Id
@@ -17,52 +19,41 @@ public class BankTransaction {
     private String externalTransactionId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(name = "provider", nullable = false)
     private Gateway gateway = Gateway.SEPAY;
 
-    @Column(name = "account_number", nullable = false, length = 50)
+    @Column(name = "receiving_account_number", nullable = false, length = 50)
     private String accountNumber;
 
-    @Column(name = "sub_account", length = 50)
-    private String subAccount;
-
-    @Column(nullable = false, precision = 15, scale = 2)
+    @Column(name = "amount", nullable = false, precision = 16, scale = 0)
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(name = "direction", nullable = false)
     private Direction direction = Direction.IN;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    @Column(name = "transfer_content", length = 255)
     private String content;
 
-    @Column(name = "reference_code", length = 100)
-    private String referenceCode;
-
-    @Column(name = "transaction_date", nullable = false)
+    @Column(name = "transaction_at", nullable = false)
     private LocalDateTime transactionDate;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "processing_status", nullable = false)
     private ProcessingStatus processingStatus = ProcessingStatus.RECEIVED;
 
-    @Column(name = "payment_request_id")
-    private Long paymentRequestId;
-
     @Column(name = "payment_id")
     private Long paymentId;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "raw_payload", columnDefinition = "JSON")
     private String rawPayload;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(name = "processing_note", columnDefinition = "TEXT")
     private String notes;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @Column(name = "received_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
 
     public enum Gateway {
         SEPAY
@@ -79,15 +70,9 @@ public class BankTransaction {
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
-        updatedAt = LocalDateTime.now();
         if (transactionDate == null) {
             transactionDate = LocalDateTime.now();
         }
-    }
-
-    @PreUpdate
-    protected void onUpdate() {
-        updatedAt = LocalDateTime.now();
     }
 
     public BankTransaction() {}
@@ -104,8 +89,6 @@ public class BankTransaction {
     public String getAccountNumber() { return accountNumber; }
     public void setAccountNumber(String accountNumber) { this.accountNumber = accountNumber; }
 
-    public String getSubAccount() { return subAccount; }
-    public void setSubAccount(String subAccount) { this.subAccount = subAccount; }
 
     public BigDecimal getAmount() { return amount; }
     public void setAmount(BigDecimal amount) { this.amount = amount; }
@@ -116,8 +99,6 @@ public class BankTransaction {
     public String getContent() { return content; }
     public void setContent(String content) { this.content = content; }
 
-    public String getReferenceCode() { return referenceCode; }
-    public void setReferenceCode(String referenceCode) { this.referenceCode = referenceCode; }
 
     public LocalDateTime getTransactionDate() { return transactionDate; }
     public void setTransactionDate(LocalDateTime transactionDate) { this.transactionDate = transactionDate; }
@@ -125,8 +106,6 @@ public class BankTransaction {
     public ProcessingStatus getProcessingStatus() { return processingStatus; }
     public void setProcessingStatus(ProcessingStatus processingStatus) { this.processingStatus = processingStatus; }
 
-    public Long getPaymentRequestId() { return paymentRequestId; }
-    public void setPaymentRequestId(Long paymentRequestId) { this.paymentRequestId = paymentRequestId; }
 
     public Long getPaymentId() { return paymentId; }
     public void setPaymentId(Long paymentId) { this.paymentId = paymentId; }
@@ -140,6 +119,4 @@ public class BankTransaction {
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

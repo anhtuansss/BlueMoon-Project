@@ -14,7 +14,6 @@ public class FeeObligationDto {
     private BigDecimal areaSnapshot;
     private BigDecimal unitPriceSnapshot;
     private BigDecimal amountDue;
-    private String status;
     private String paymentStatus;
     private LocalDateTime paidAt;
     private LocalDateTime createdAt;
@@ -51,8 +50,6 @@ public class FeeObligationDto {
     public BigDecimal getAmountDue() { return amountDue; }
     public void setAmountDue(BigDecimal amountDue) { this.amountDue = amountDue; }
 
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
 
     public String getPaymentStatus() { return paymentStatus; }
     public void setPaymentStatus(String paymentStatus) { this.paymentStatus = paymentStatus; }

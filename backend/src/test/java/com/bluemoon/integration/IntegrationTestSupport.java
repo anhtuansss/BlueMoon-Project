@@ -2,7 +2,6 @@ package com.bluemoon.integration;
 
 import com.bluemoon.security.JwtTokenProvider;
 import com.bluemoon.security.UserPrincipal;
-import com.bluemoon.seed.FeeTypeDataSeeder;
 import com.jayway.jsonpath.Configuration;
 import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.Option;
@@ -16,7 +15,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -49,16 +47,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Nền chung cho integration test F02-F04: server thật, JWT thật, MySQL thật.
  *
- * <p>Mỗi lần chạy, database test bị XÓA và dựng lại từ {@code database/schema.sql}.
+ * <p>Mỗi lần chạy, database test bị XÓA và dựng lại từ {@code database/BlueMoonV1_schema_revised_3.sql}.
  * Tên database bắt buộc kết thúc bằng {@code _it} để không xóa nhầm database đang dùng.
  * Test chỉ chạy khi có biến môi trường {@code BLUEMOON_IT_DB_PORT}, nếu không sẽ được bỏ qua.
  *
  * <p>Biến tùy chọn: {@code BLUEMOON_IT_DB_HOST} (localhost), {@code BLUEMOON_IT_DB_NAME} (bluemoon_it),
  * {@code BLUEMOON_IT_DB_USERNAME} (root), {@code BLUEMOON_IT_DB_PASSWORD} (rỗng).
- *
- * <p>Cần MySQL 8 không phân biệt hoa thường tên bảng ({@code lower_case_table_names} khác 0).
- * Bản cài trực tiếp trên Windows và macOS đã đúng mặc định; MySQL chạy bằng Docker thì không,
- * phải khởi tạo container mới với {@code --lower-case-table-names=1}.
  *
  * <p>Chạy từ thư mục backend:
  * <pre>
@@ -70,10 +64,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 abstract class IntegrationTestSupport {
 
     private static boolean databaseReady;
-
-    // Seeder khoản thu (F05) chưa khớp schema.sql; thay bằng mock để context khởi động được.
-    @MockitoBean
-    private FeeTypeDataSeeder feeTypeDataSeeder;
 
     @Autowired
     private DataSource dataSource;
@@ -121,7 +111,7 @@ abstract class IntegrationTestSupport {
         }
         try {
             // bỏ các lệnh trỏ vào database BlueMoonV1 để chạy script trong database test
-            String script = Files.readString(Path.of("..", "database", "schema.sql"), StandardCharsets.UTF_8)
+            String script = Files.readString(Path.of("..", "database", "BlueMoonV1_schema_revised_3.sql"), StandardCharsets.UTF_8)
                     .replaceAll("(?m)^(CREATE DATABASE|ALTER DATABASE|USE)\\b[^;]*;", "");
             try (Connection connection = DriverManager.getConnection(serverUrl, username, password);
                  Statement statement = connection.createStatement()) {
@@ -149,7 +139,8 @@ abstract class IntegrationTestSupport {
         jdbc.execute((ConnectionCallback<Void>) connection -> {
             try (Statement statement = connection.createStatement()) {
                 statement.execute("SET FOREIGN_KEY_CHECKS = 0");
-                for (String table : List.of("ResidenceChange", "HouseholdPerson", "HouseholdApartment",
+                for (String table : List.of("BankTransaction", "Payment", "PaymentRequest", "FeeObligation",
+                        "CollectionCampaign", "DonationCampaign", "ResidenceChange", "HouseholdPerson", "HouseholdApartment",
                         "Household", "Apartment", "Account", "Person")) {
                     statement.execute("TRUNCATE TABLE " + table);
                 }

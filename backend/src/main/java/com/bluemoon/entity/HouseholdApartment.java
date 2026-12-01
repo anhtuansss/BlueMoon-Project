@@ -5,7 +5,7 @@ import java.time.LocalDate;
 
 @Entity
 // Viết thường để quy tắc đặt tên của Spring không đổi thành snake_case (bảng HouseholdApartment trong schema)
-@Table(name = "householdapartment")
+@Table(name = "HouseholdApartment")
 public class HouseholdApartment {
 
     @Id

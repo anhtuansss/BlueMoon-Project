@@ -12,5 +12,5 @@ public interface FeeObligationRepository extends JpaRepository<FeeObligation, Lo
     List<FeeObligation> findByCampaignId(Long campaignId);
     List<FeeObligation> findByApartmentId(Long apartmentId);
     Optional<FeeObligation> findByCampaignIdAndApartmentId(Long campaignId, Long apartmentId);
-    List<FeeObligation> findByStatus(FeeObligation.ObligationStatus status);
+    List<FeeObligation> findByPaymentStatus(FeeObligation.PaymentStatus paymentStatus);
 }

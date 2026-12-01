@@ -5,7 +5,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "payment")
+@Table(name = "Payment")
 public class Payment {
 
     @Id
@@ -22,10 +22,13 @@ public class Payment {
     @Column(name = "apartment_id", nullable = false)
     private Long apartmentId;
 
+    @Column(name = "payment_request_id")
+    private Long paymentRequestId;
+
     @Column(name = "payer_person_id")
     private Long payerPersonId;
 
-    @Column(nullable = false, precision = 15, scale = 2)
+    @Column(name = "amount", nullable = false, precision = 16, scale = 0)
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
@@ -43,16 +46,13 @@ public class Payment {
     @Column(name = "paid_at", nullable = false)
     private LocalDateTime paidAt;
 
-    @Column(name = "recorded_by_account_id", nullable = false)
+    @Column(name = "recorded_by")
     private Long recordedByAccountId;
-
-    @Column(columnDefinition = "TEXT")
-    private String notes;
 
     @Column(name = "reversal_reason", columnDefinition = "TEXT")
     private String reversalReason;
 
-    @Column(name = "reversed_by_account_id")
+    @Column(name = "reversed_by")
     private Long reversedByAccountId;
 
     @Column(name = "reversed_at")
@@ -60,9 +60,6 @@ public class Payment {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
 
     public enum PaymentMethod {
         CASH, BANK_TRANSFER, QR
@@ -79,18 +76,15 @@ public class Payment {
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
-        updatedAt = LocalDateTime.now();
         if (paidAt == null) {
             paidAt = LocalDateTime.now();
         }
     }
 
-    @PreUpdate
-    protected void onUpdate() {
-        updatedAt = LocalDateTime.now();
-    }
-
     public Payment() {}
+
+    public Long getPaymentRequestId() { return paymentRequestId; }
+    public void setPaymentRequestId(Long paymentRequestId) { this.paymentRequestId = paymentRequestId; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -125,8 +119,6 @@ public class Payment {
     public Long getRecordedByAccountId() { return recordedByAccountId; }
     public void setRecordedByAccountId(Long recordedByAccountId) { this.recordedByAccountId = recordedByAccountId; }
 
-    public String getNotes() { return notes; }
-    public void setNotes(String notes) { this.notes = notes; }
 
     public String getReversalReason() { return reversalReason; }
     public void setReversalReason(String reversalReason) { this.reversalReason = reversalReason; }
@@ -140,6 +132,4 @@ public class Payment {
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

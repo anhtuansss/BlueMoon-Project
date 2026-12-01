@@ -17,8 +17,6 @@ public class ManualPaymentRequest {
 
     private LocalDateTime paidAt;
     private Long payerPersonId;
-    private String notes;
-
     public ManualPaymentRequest() {}
 
     public BigDecimal getAmount() { return amount; }
@@ -33,6 +31,4 @@ public class ManualPaymentRequest {
     public Long getPayerPersonId() { return payerPersonId; }
     public void setPayerPersonId(Long payerPersonId) { this.payerPersonId = payerPersonId; }
 
-    public String getNotes() { return notes; }
-    public void setNotes(String notes) { this.notes = notes; }
 }

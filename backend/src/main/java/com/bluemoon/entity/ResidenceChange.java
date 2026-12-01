@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
  */
 @Entity
 // Viết thường để quy tắc đặt tên của Spring không đổi thành snake_case (bảng ResidenceChange trong schema)
-@Table(name = "residencechange")
+@Table(name = "ResidenceChange")
 public class ResidenceChange {
 
     public enum ChangeType {
