@@ -1,5 +1,6 @@
 package com.bluemoon.service.impl;
 
+import com.bluemoon.dto.household.ApartmentHouseholdPeriodDto;
 import com.bluemoon.dto.request.CreateApartmentRequest;
 import com.bluemoon.dto.response.ApartmentDto;
 import com.bluemoon.dto.response.PageResponse;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -95,6 +97,20 @@ public class ApartmentServiceImpl implements ApartmentService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<ApartmentHouseholdPeriodDto> getHouseholdHistory(Long apartmentId) {
+        if (!apartmentRepository.existsById(apartmentId)) {
+            throw notFound();
+        }
+        return householdApartmentRepository
+                .findByApartment_ApartmentIdOrderByStartDateDescAssignmentIdDesc(apartmentId).stream()
+                .map(period -> new ApartmentHouseholdPeriodDto(
+                        String.valueOf(period.getHousehold().getHouseholdId()),
+                        period.getHousehold().getHouseholdName(), period.getStartDate(), period.getEndDate()))
+                .toList();
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public ApartmentDto createApartment(CreateApartmentRequest request) {
         String number = request.getApartmentNumber().trim();
@@ -149,6 +165,14 @@ public class ApartmentServiceImpl implements ApartmentService {
                     HttpStatus.CONFLICT);
         }
         apartment.setIsActive(false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ApartmentDto activateApartment(Long id) {
+        Apartment apartment = apartmentRepository.findByIdForUpdate(id).orElseThrow(this::notFound);
+        apartment.setIsActive(true);
+        return ResidenceSupport.toDto(apartment);
     }
 
     private void checkScope(UserPrincipal viewer, Long apartmentId) {

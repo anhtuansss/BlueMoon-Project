@@ -4,20 +4,11 @@ import { Alert, Badge, Button, Card, Drawer, EmptyState, Field, inputClass, Page
 import { apartmentService } from '../../services/apartmentService'
 import { authService } from '../../services/authService'
 import { DetailRows, ErrorState, FormModal, LoadingState, PagedTable, SearchPicker } from '../apartments/ListParts'
-import { dateText, todayText, useAsync, usePagedList, useSubmit } from '../apartments/listUtils'
+import { changeEndText, changeTypeLabels, dateText, todayText, useAsync, usePagedList, useSubmit } from '../apartments/listUtils'
 
-const typeLabels = {
-  MOVE_IN: 'Chuyển đến',
-  MOVE_OUT: 'Chuyển đi',
-  TEMPORARY_RESIDENCE: 'Tạm trú',
-  TEMPORARY_ABSENCE: 'Tạm vắng',
-}
 const isTemporary = change => change.changeType.startsWith('TEMPORARY')
-
-function endText(change) {
-  if (change.effectiveTo) return dateText(change.effectiveTo)
-  return isTemporary(change) ? 'Chưa kết thúc' : '—'
-}
+// Ngày kết thúc ở tương lai mới chỉ là dự kiến nên vẫn kết thúc sớm được
+const canEnd = change => isTemporary(change) && (!change.effectiveTo || change.effectiveTo > todayText())
 
 export function ResidencyPage() {
   if (authService.getUserRole() !== 'RESIDENT') return <StaffResidency />
@@ -57,26 +48,26 @@ function StaffResidency() {
       <input aria-label="Tìm theo họ tên hoặc mã căn hộ" value={list.query} onChange={event => list.setQuery(event.target.value)} className={inputClass} placeholder="Tìm theo họ tên hoặc mã căn hộ..." />
       <select aria-label="Loại biến động" value={changeType} onChange={event => setChangeType(event.target.value)} className={inputClass}>
         <option value="">Tất cả loại</option>
-        {Object.entries(typeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        {Object.entries(changeTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
     </div></Card>
     <PagedTable title="Lịch sử biến động" list={list} rowKey="residenceChangeId" onView={setSelected}
       emptyText={list.query || changeType ? 'Thử thay đổi từ khóa hoặc bộ lọc.' : 'Chưa có biến động nào.'}
       columns={[
-        { label: 'Loại biến động', render: row => <Badge value={typeLabels[row.changeType]} /> },
+        { label: 'Loại biến động', render: row => <Badge value={changeTypeLabels[row.changeType]} /> },
         { label: 'Cư dân', render: row => <b>{row.personName}</b> },
         { label: 'Căn hộ', render: row => row.apartmentNumber },
         { label: 'Ngày hiệu lực', render: row => dateText(row.effectiveFrom) },
-        { label: 'Ngày kết thúc', render: endText },
+        { label: 'Ngày kết thúc', render: changeEndText },
       ]} />
     <Drawer open={!!selected} title="Chi tiết biến động" onClose={() => setSelected(null)}>
       {selected && <div className="space-y-5">
         <DetailRows rows={[
-          ['Loại biến động', typeLabels[selected.changeType]], ['Cư dân', selected.personName], ['Căn hộ', selected.apartmentNumber],
-          ['Ngày hiệu lực', dateText(selected.effectiveFrom)], ['Ngày kết thúc', endText(selected)], ['Ghi chú', selected.notes],
+          ['Loại biến động', changeTypeLabels[selected.changeType]], ['Cư dân', selected.personName], ['Căn hộ', selected.apartmentNumber],
+          ['Ngày hiệu lực', dateText(selected.effectiveFrom)], ['Ngày kết thúc', changeEndText(selected)], ['Ghi chú', selected.notes],
           ['Thời điểm ghi nhận', new Date(selected.recordedAt).toLocaleString('vi-VN')],
         ]} />
-        {isTemporary(selected) && !selected.effectiveTo && <Button onClick={() => setEnding(true)}>Ghi nhận ngày kết thúc</Button>}
+        {canEnd(selected) && <Button onClick={() => setEnding(true)}>Ghi nhận ngày kết thúc</Button>}
       </div>}
     </Drawer>
     {creating && <ChangeForm onClose={() => setCreating(false)} onSaved={created} />}
@@ -165,7 +156,7 @@ function EndForm({ change, onClose, onSaved }) {
     return {}
   }, () => apartmentService.endResidenceChange(change.residenceChangeId, { effectiveTo }), onSaved)
 
-  return <FormModal title={`Kết thúc ${typeLabels[change.changeType].toLowerCase()} của ${change.personName}`} onClose={onClose} form={form}>
+  return <FormModal title={`Kết thúc ${changeTypeLabels[change.changeType].toLowerCase()} của ${change.personName}`} onClose={onClose} form={form}>
     <Alert tone="warn" title="Chỉ ghi được một lần">Ngày kết thúc đã lưu sẽ không sửa được.</Alert>
     <Field label="Ngày kết thúc" error={form.errors.effectiveTo}><input type="date" min={change.effectiveFrom} max={todayText()} value={effectiveTo} onChange={event => setEffectiveTo(event.target.value)} className={inputClass} /></Field>
   </FormModal>

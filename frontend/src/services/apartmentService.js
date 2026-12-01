@@ -28,6 +28,10 @@ export const apartmentService = {
     return apiClient.get(`/apartments/${id}/residents${toQuery(params)}`);
   },
 
+  async getApartmentHouseholds(id) {
+    return apiClient.get(`/apartments/${id}/households`);
+  },
+
   async createApartment(data) {
     return apiClient.post('/apartments', data);
   },
@@ -38,6 +42,10 @@ export const apartmentService = {
 
   async deactivateApartment(id) {
     return apiClient.delete(`/apartments/${id}`);
+  },
+
+  async activateApartment(id) {
+    return apiClient.post(`/apartments/${id}/activate`);
   },
 
   // Cư dân (Residents)
@@ -72,6 +80,10 @@ export const apartmentService = {
 
   async createHousehold(data) {
     return apiClient.post('/households', data);
+  },
+
+  async updateHousehold(id, data) {
+    return apiClient.patch(`/households/${id}`, data);
   },
 
   async addHouseholdMember(householdId, data) {

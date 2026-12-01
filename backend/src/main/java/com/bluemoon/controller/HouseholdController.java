@@ -1,5 +1,6 @@
 package com.bluemoon.controller;
 
+import com.bluemoon.dto.household.UpdateHouseholdRequest;
 import com.bluemoon.dto.household.AddHouseholdMemberRequest;
 import com.bluemoon.dto.household.CreateHouseholdRequest;
 import com.bluemoon.dto.household.HouseholdDto;
@@ -49,6 +50,13 @@ public class HouseholdController {
     public ResponseEntity<ApiResponse<HouseholdDto>> createHousehold(@Valid @RequestBody CreateHouseholdRequest request) {
         HouseholdDto created = householdService.create(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(created));
+    }
+
+    @PatchMapping("/{householdId}")
+    public ResponseEntity<ApiResponse<HouseholdDto>> updateHousehold(
+            @PathVariable Long householdId,
+            @Valid @RequestBody UpdateHouseholdRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(householdService.update(householdId, request)));
     }
 
     @PostMapping("/{householdId}/members")

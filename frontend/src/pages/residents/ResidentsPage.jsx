@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Alert, Badge, Button, Card, Drawer, Field, inputClass, PageHeader, Toast, useToast } from '../../components/ui'
 import { apartmentService } from '../../services/apartmentService'
 import { authService } from '../../services/authService'
-import { ApartmentMembers, DetailRows, ErrorState, FormModal, LoadingState, PagedTable, SearchPicker } from '../apartments/ListParts'
+import { ApartmentMembers, DetailRows, ErrorState, FormModal, LoadingState, PagedTable, ResidenceHistory, SearchPicker } from '../apartments/ListParts'
 import { dateText, todayText, useAsync, usePagedList, useSubmit } from '../apartments/listUtils'
 import { MyResidence } from './MyResidence'
 
@@ -36,6 +36,7 @@ function Households() {
   const [selected, setSelected] = useState(null)
   const [creating, setCreating] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [leaving, setLeaving] = useState(null) // null: đóng, {}: cả hộ, { person }: một thành viên
   const [version, setVersion] = useState(0)
   const { message, show } = useToast()
@@ -51,6 +52,13 @@ function Households() {
     setVersion(current => current + 1)
     list.reload()
     show('Đã thêm thành viên.')
+  }
+
+  const updated = household => {
+    setEditing(false)
+    setSelected(household)
+    list.reload()
+    show('Đã cập nhật hộ gia đình.')
   }
 
   const movedOut = household => {
@@ -82,6 +90,7 @@ function Households() {
           : <p className="text-sm text-mute">Hộ hiện không ở căn hộ nào.</p>}
         {selected.isActive && selected.apartmentId && <div className="flex flex-wrap gap-2">
           <Button onClick={() => setAdding(true)}>+ Thêm thành viên</Button>
+          <Button variant="secondary" onClick={() => setEditing(true)}>Chỉnh sửa</Button>
           <Button variant="danger" onClick={() => setLeaving({})}>Cả hộ chuyển đi</Button>
         </div>}
         <HouseholdHistory householdId={selected.householdId} version={version} />
@@ -89,6 +98,7 @@ function Households() {
     </Drawer>
     {creating && <HouseholdForm onClose={() => setCreating(false)} onSaved={created} />}
     {adding && <MemberForm household={selected} onClose={() => setAdding(false)} onSaved={memberAdded} />}
+    {editing && <HouseholdEditForm household={selected} onClose={() => setEditing(false)} onSaved={updated} />}
     {leaving && <MoveOutForm household={selected} person={leaving.person} onClose={() => setLeaving(null)} onSaved={movedOut} />}
     <Toast message={message} />
   </div>
@@ -166,6 +176,23 @@ function HouseholdForm({ onClose, onSaved }) {
   </FormModal>
 }
 
+function HouseholdEditForm({ household, onClose, onSaved }) {
+  const [name, setName] = useState(household.householdName)
+  const [phone, setPhone] = useState(household.contactPhone ?? '')
+  const form = useSubmit(() => {
+    const errors = {}
+    if (!name.trim()) errors.name = 'Vui lòng nhập tên hộ.'
+    else if (name.trim().length > 100) errors.name = 'Tên hộ tối đa 100 ký tự.'
+    if (phone.trim() && !phonePattern.test(phone.trim())) errors.phone = 'Số điện thoại gồm 8–14 chữ số.'
+    return errors
+  }, () => apartmentService.updateHousehold(household.householdId, { householdName: name.trim(), contactPhone: phone.trim() }), onSaved)
+
+  return <FormModal title="Cập nhật hộ gia đình" onClose={onClose} form={form}>
+    <Field label="Tên hộ" error={form.errors.name}><input value={name} onChange={event => setName(event.target.value)} className={inputClass} /></Field>
+    <Field label="Số điện thoại liên hệ" error={form.errors.phone}><input value={phone} onChange={event => setPhone(event.target.value)} inputMode="tel" className={inputClass} placeholder="Để trống nếu không có" /></Field>
+  </FormModal>
+}
+
 function MemberForm({ household, onClose, onSaved }) {
   const [person, setPerson] = useState(null)
   const [startDate, setStartDate] = useState(todayText())
@@ -217,6 +244,7 @@ function Residents() {
       {selected && <div className="space-y-5">
         <DetailRows rows={[['Họ và tên', selected.fullName], ['Số điện thoại', selected.phone], ['Email', selected.email], ['CMND/CCCD', selected.identityNumber]]} />
         <Button onClick={() => setEditing(selected)}>Chỉnh sửa hồ sơ</Button>
+        <ResidenceHistory filter={{ personId: selected.personId }} show="apartment" fetchChanges={apartmentService.getResidenceChanges} />
       </div>}
     </Drawer>
     {editing && <ResidentForm person={editing} onClose={() => setEditing(null)} onSaved={saved} />}

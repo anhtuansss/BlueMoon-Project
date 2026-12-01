@@ -68,6 +68,10 @@ public final class ResidenceSupport {
         return endDate;
     }
 
+    public static AppException invalidStartDate(String message) {
+        return new AppException("INVALID_START_DATE", message, HttpStatus.BAD_REQUEST);
+    }
+
     public static AppException invalidEndDate(String message) {
         return new AppException("INVALID_END_DATE", message, HttpStatus.BAD_REQUEST);
     }

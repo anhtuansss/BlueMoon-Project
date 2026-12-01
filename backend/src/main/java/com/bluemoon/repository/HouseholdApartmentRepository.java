@@ -1,6 +1,7 @@
 package com.bluemoon.repository;
 
 import com.bluemoon.entity.HouseholdApartment;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -29,4 +30,7 @@ public interface HouseholdApartmentRepository extends JpaRepository<HouseholdApa
                                       @Param("startDate") LocalDate startDate);
 
     List<HouseholdApartment> findByHousehold_HouseholdIdOrderByStartDateDescAssignmentIdDesc(Long householdId);
+
+    @EntityGraph(attributePaths = "household")
+    List<HouseholdApartment> findByApartment_ApartmentIdOrderByStartDateDescAssignmentIdDesc(Long apartmentId);
 }

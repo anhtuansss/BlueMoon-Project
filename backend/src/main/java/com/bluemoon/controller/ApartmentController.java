@@ -1,5 +1,7 @@
 package com.bluemoon.controller;
 
+import com.bluemoon.dto.household.ApartmentHouseholdPeriodDto;
+import java.util.List;
 import com.bluemoon.dto.request.CreateApartmentRequest;
 import com.bluemoon.dto.response.ApiResponse;
 import com.bluemoon.dto.response.ApartmentDto;
@@ -58,6 +60,12 @@ public class ApartmentController {
                 apartmentService.getCurrentResidents(viewer, id, page, size)));
     }
 
+    @GetMapping("/{id}/households")
+    @PreAuthorize("hasAnyRole('BQT', 'NV')")
+    public ResponseEntity<ApiResponse<List<ApartmentHouseholdPeriodDto>>> getApartmentHouseholds(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(apartmentService.getHouseholdHistory(id)));
+    }
+
     @PostMapping
     @PreAuthorize("hasAnyRole('BQT', 'NV')")
     public ResponseEntity<ApiResponse<ApartmentDto>> createApartment(@Valid @RequestBody CreateApartmentRequest request) {
@@ -72,6 +80,13 @@ public class ApartmentController {
             @Valid @RequestBody CreateApartmentRequest request) {
         ApartmentDto result = apartmentService.updateApartment(id, request);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật căn hộ thành công", result));
+    }
+
+    @PostMapping("/{id}/activate")
+    @PreAuthorize("hasAnyRole('BQT', 'NV')")
+    public ResponseEntity<ApiResponse<ApartmentDto>> activateApartment(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Kích hoạt lại căn hộ thành công", apartmentService.activateApartment(id)));
     }
 
     @DeleteMapping("/{id}")

@@ -1,7 +1,7 @@
 package com.bluemoon.entity;
 
 import jakarta.persistence.*;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Entity
 @Table(name = "Household")
@@ -22,7 +22,7 @@ public class Household {
     private Boolean isActive = true;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private Instant createdAt = Instant.now();
 
     public Household() {}
 
@@ -30,7 +30,7 @@ public class Household {
         this.householdName = householdName;
         this.contactPhone = contactPhone;
         this.isActive = true;
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = Instant.now();
     }
 
     public Long getHouseholdId() {
@@ -65,11 +65,11 @@ public class Household {
         isActive = active;
     }
 
-    public LocalDateTime getCreatedAt() {
+    public Instant getCreatedAt() {
         return createdAt;
     }
 
-    public void setCreatedAt(LocalDateTime createdAt) {
+    public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
     }
 }

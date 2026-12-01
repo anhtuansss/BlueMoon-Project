@@ -29,6 +29,19 @@ export function useSubmit(validate, send, onSaved) {
   return { errors, saving, submit }
 }
 
+export const changeTypeLabels = {
+  MOVE_IN: 'Chuyển đến',
+  MOVE_OUT: 'Chuyển đi',
+  TEMPORARY_RESIDENCE: 'Tạm trú',
+  TEMPORARY_ABSENCE: 'Tạm vắng',
+}
+
+/** Ngày kết thúc của một biến động; ngày ở tương lai mới chỉ là dự kiến. */
+export function changeEndText(change) {
+  if (change.effectiveTo) return `${dateText(change.effectiveTo)}${change.effectiveTo > todayText() ? ' (dự kiến)' : ''}`
+  return change.changeType.startsWith('TEMPORARY') ? 'Chưa kết thúc' : '—'
+}
+
 /** YYYY-MM-DD -> DD/MM/YYYY. */
 export function dateText(value) {
   return value ? value.split('-').reverse().join('/') : ''

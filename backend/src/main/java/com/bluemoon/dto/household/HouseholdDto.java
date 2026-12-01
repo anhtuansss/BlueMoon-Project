@@ -1,6 +1,6 @@
 package com.bluemoon.dto.household;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public class HouseholdDto {
     private String householdId;
@@ -10,7 +10,7 @@ public class HouseholdDto {
     private String apartmentId;
     private String apartmentNumber;
     private Integer memberCount;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     public HouseholdDto() {}
 
@@ -35,6 +35,6 @@ public class HouseholdDto {
     public Integer getMemberCount() { return memberCount; }
     public void setMemberCount(Integer memberCount) { this.memberCount = memberCount; }
 
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

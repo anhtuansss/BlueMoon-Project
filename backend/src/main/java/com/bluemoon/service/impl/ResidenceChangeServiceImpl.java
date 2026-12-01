@@ -148,9 +148,10 @@ public class ResidenceChangeServiceImpl implements ResidenceChangeService {
             throw new AppException("INVALID_CHANGE_TYPE", "Chỉ tạm trú và tạm vắng mới có ngày kết thúc",
                     HttpStatus.UNPROCESSABLE_ENTITY);
         }
-        if (change.getEffectiveTo() != null) {
+        // Ngày kết thúc ở tương lai mới chỉ là dự kiến nên vẫn được kết thúc sớm
+        if (change.getEffectiveTo() != null && !change.getEffectiveTo().isAfter(LocalDate.now())) {
             throw new AppException("RESIDENCE_CHANGE_ALREADY_ENDED",
-                    "Bản ghi đã có ngày kết thúc, không được ghi đè lịch sử", HttpStatus.CONFLICT);
+                    "Bản ghi đã kết thúc, không được ghi đè lịch sử", HttpStatus.CONFLICT);
         }
         change.setEffectiveTo(ResidenceSupport.resolveEndDate(request.effectiveTo(), change.getEffectiveFrom()));
         return mapToDto(change);

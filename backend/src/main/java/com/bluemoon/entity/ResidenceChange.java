@@ -2,7 +2,7 @@ package com.bluemoon.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Sự kiện biến động cư trú (F04). Là lịch sử chỉ ghi thêm: không sửa, không xóa;
@@ -52,7 +52,7 @@ public class ResidenceChange {
     private Long recordedBy;
 
     @Column(name = "recorded_at", nullable = false, updatable = false, columnDefinition = "DATETIME")
-    private LocalDateTime recordedAt = LocalDateTime.now();
+    private Instant recordedAt = Instant.now();
 
     public ResidenceChange() {}
 
@@ -76,5 +76,5 @@ public class ResidenceChange {
     public void setEffectiveTo(LocalDate effectiveTo) { this.effectiveTo = effectiveTo; }
     public String getNotes() { return notes; }
     public Long getRecordedBy() { return recordedBy; }
-    public LocalDateTime getRecordedAt() { return recordedAt; }
+    public Instant getRecordedAt() { return recordedAt; }
 }

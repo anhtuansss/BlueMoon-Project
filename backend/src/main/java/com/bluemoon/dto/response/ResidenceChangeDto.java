@@ -1,7 +1,7 @@
 package com.bluemoon.dto.response;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public record ResidenceChangeDto(
         String residenceChangeId,
@@ -14,5 +14,5 @@ public record ResidenceChangeDto(
         LocalDate effectiveTo,
         String notes,
         String recordedBy,
-        LocalDateTime recordedAt
+        Instant recordedAt
 ) {}

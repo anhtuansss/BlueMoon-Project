@@ -5,6 +5,7 @@ import com.bluemoon.dto.household.CreateHouseholdRequest;
 import com.bluemoon.dto.household.HouseholdDto;
 import com.bluemoon.dto.household.HouseholdHistoryDto;
 import com.bluemoon.dto.household.MoveOutRequest;
+import com.bluemoon.dto.household.UpdateHouseholdRequest;
 import com.bluemoon.dto.response.PageResponse;
 import com.bluemoon.entity.Apartment;
 import com.bluemoon.entity.Household;
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Quản lý hộ gia đình và thành viên (F03), chuyển đến/chuyển đi (F04) - Thành.
@@ -117,6 +119,25 @@ public class HouseholdServiceImpl implements HouseholdService {
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
+    public HouseholdDto update(Long householdId, UpdateHouseholdRequest request) {
+        Household household = lockActiveHousehold(householdId);
+        if (request.householdName() != null) {
+            if (request.householdName().isBlank()) {
+                throw new AppException("VALIDATION_FAILED", "Tên hộ gia đình không được để trống",
+                        HttpStatus.BAD_REQUEST);
+            }
+            household.setHouseholdName(request.householdName().trim());
+        }
+        // Gửi chuỗi rỗng để xóa số liên hệ; bỏ qua trường này thì giữ nguyên
+        if (request.contactPhone() != null) {
+            String phone = ResidenceSupport.blankToNull(request.contactPhone());
+            household.setContactPhone(phone == null ? null : phone.trim());
+        }
+        return mapToDto(household);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public HouseholdDto addMember(Long householdId, AddHouseholdMemberRequest request, Long recordedBy) {
         LocalDate startDate = ResidenceSupport.resolveStartDate(request.getStartDate());
         Household household = lockActiveHousehold(householdId);
@@ -140,6 +161,10 @@ public class HouseholdServiceImpl implements HouseholdService {
             throw new AppException("RESIDENCE_PERIOD_OVERLAP",
                     "Ngày bắt đầu trùng với lịch sử cư trú của người này", HttpStatus.CONFLICT);
         }
+
+        // Vào ở chính thức thì đợt tạm trú tại căn hộ này kết thúc
+        closeTemporaryPeriods(person, assignment.getApartment(), ChangeType.TEMPORARY_RESIDENCE, startDate,
+                "Ngày vào hộ", ResidenceSupport::invalidStartDate);
 
         HouseholdPerson membership = new HouseholdPerson();
         membership.setHousehold(household);
@@ -231,25 +256,43 @@ public class HouseholdServiceImpl implements HouseholdService {
         return household;
     }
 
-    /** Kết thúc quan hệ thành viên, đóng tạm vắng còn mở tại căn hộ và ghi MOVE_OUT. */
+    /** Kết thúc quan hệ thành viên, đóng tạm vắng còn hiệu lực tại căn hộ và ghi MOVE_OUT. */
     private void endMembership(HouseholdPerson member, Apartment apartment, LocalDate endDate, String notes,
                                Long recordedBy) {
         member.setEndDate(endDate);
         if (apartment == null) {
             return;
         }
-        for (ResidenceChange absence : residenceChangeRepository
-                .findByPerson_PersonIdAndApartment_ApartmentIdAndChangeType(
-                        member.getPerson().getPersonId(), apartment.getApartmentId(), ChangeType.TEMPORARY_ABSENCE)) {
-            if (absence.getEffectiveFrom().isAfter(endDate)) {
-                throw ResidenceSupport.invalidEndDate(
-                        "Ngày chuyển đi trước một đợt tạm vắng đã ghi nhận của " + member.getPerson().getFullName());
-            }
-            if (absence.getEffectiveTo() == null) {
-                absence.setEffectiveTo(endDate);
-            }
-        }
+        closeTemporaryPeriods(member.getPerson(), apartment, ChangeType.TEMPORARY_ABSENCE, endDate,
+                "Ngày chuyển đi", ResidenceSupport::invalidEndDate);
         record(member.getPerson(), apartment, ChangeType.MOVE_OUT, endDate, notes, recordedBy);
+    }
+
+    /**
+     * Đóng tại ngày date các đợt tạm trú/tạm vắng còn hiệu lực (chưa có ngày kết thúc hoặc mới chỉ dự kiến).
+     * Đợt đã kết thúc là lịch sử nên không sửa: ngày date rơi vào trước khi đợt đó kết thúc thì từ chối.
+     */
+    private void closeTemporaryPeriods(Person person, Apartment apartment, ChangeType type, LocalDate date,
+                                       String dateLabel, Function<String, AppException> invalidDate) {
+        String period = type == ChangeType.TEMPORARY_ABSENCE ? "tạm vắng" : "tạm trú";
+        LocalDate today = LocalDate.now();
+        for (ResidenceChange change : residenceChangeRepository
+                .findByPerson_PersonIdAndApartment_ApartmentIdAndChangeType(
+                        person.getPersonId(), apartment.getApartmentId(), type)) {
+            LocalDate end = change.getEffectiveTo();
+            if (change.getEffectiveFrom().isAfter(date)) {
+                throw invalidDate.apply(dateLabel + " trước một đợt " + period + " đã ghi nhận của "
+                        + person.getFullName());
+            }
+            if (end != null && !end.isAfter(date)) {
+                continue;
+            }
+            if (end != null && !end.isAfter(today)) {
+                throw invalidDate.apply(dateLabel + " không được trước ngày " + end + ", ngày kết thúc đợt "
+                        + period + " đã ghi nhận của " + person.getFullName());
+            }
+            change.setEffectiveTo(date);
+        }
     }
 
     private void record(Person person, Apartment apartment, ChangeType type, LocalDate date, String notes,

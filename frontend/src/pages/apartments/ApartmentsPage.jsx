@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Alert, Badge, Button, Card, Drawer, Field, inputClass, Modal, PageHeader, Toast, useToast } from '../../components/ui'
 import { apartmentService } from '../../services/apartmentService'
 import { authService } from '../../services/authService'
-import { ApartmentMembers, DetailRows, PagedTable } from './ListParts'
+import { ApartmentHouseholds, ApartmentMembers, DetailRows, PagedTable, ResidenceHistory } from './ListParts'
 import { errorText, usePagedList } from './listUtils'
 
 const statusText = apartment => (apartment.isActive ? 'Đang hoạt động' : 'Ngừng sử dụng')
@@ -32,6 +32,19 @@ export function ApartmentsPage() {
       show('Đã ngừng sử dụng căn hộ.')
     } catch (error) {
       setActionError(errorText(error))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const activate = async () => {
+    setSaving(true)
+    try {
+      setSelected(await apartmentService.activateApartment(selected.apartmentId))
+      list.reload()
+      show('Đã kích hoạt lại căn hộ.')
+    } catch (error) {
+      show(errorText(error))
     } finally {
       setSaving(false)
     }
@@ -68,8 +81,12 @@ export function ApartmentsPage() {
         <ApartmentMembers apartmentId={selected.apartmentId} fetchMembers={apartmentService.getApartmentResidents} />
         {canEdit && <div className="flex gap-2">
           <Button onClick={() => setEditing(selected)}>Chỉnh sửa</Button>
-          {selected.isActive && <Button variant="danger" onClick={() => setConfirming(true)}>Ngừng sử dụng</Button>}
+          {selected.isActive
+            ? <Button variant="danger" onClick={() => setConfirming(true)}>Ngừng sử dụng</Button>
+            : <Button variant="secondary" disabled={saving} onClick={activate}>Kích hoạt lại</Button>}
         </div>}
+        {canEdit && <ApartmentHouseholds apartmentId={selected.apartmentId} fetchPeriods={apartmentService.getApartmentHouseholds} />}
+        {canEdit && <ResidenceHistory filter={{ apartmentId: selected.apartmentId }} show="person" fetchChanges={apartmentService.getResidenceChanges} />}
       </div>}
     </Drawer>
     {editing && <ApartmentForm apartment={editing} onClose={() => setEditing(null)} onSaved={saved} />}
