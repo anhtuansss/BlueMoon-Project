@@ -145,13 +145,13 @@ Thay `<repository-url>` bằng URL repository Git của nhóm.
 
 Đảm bảo MySQL Server đang chạy.
 
-Tạo database:
+Tạo database `BlueMoonV1` và các bảng bằng script chuẩn (chạy từ thư mục gốc repository):
 
-```sql
-CREATE DATABASE bluemoon_db
-CHARACTER SET utf8mb4
-COLLATE utf8mb4_unicode_ci;
+```bash
+mysql -u root -p < database/BlueMoonV1_schema_revised_3.sql
 ```
+
+Backend không tự tạo hay sửa bảng; tên bảng và cột trong code khớp nguyên văn với script này.
 
 **Bước 2: Cấu hình biến môi trường**
 
@@ -162,10 +162,10 @@ Backend sử dụng các biến môi trường sau:
 | `SERVER_PORT` | `8080` | Cổng chạy Backend |
 | `DB_HOST` | `localhost` | Địa chỉ MySQL |
 | `DB_PORT` | `3306` | Cổng MySQL |
-| `DB_NAME` | `bluemoon_db` | Tên database |
+| `DB_NAME` | `BlueMoonV1` | Tên database |
 | `DB_USERNAME` | `root` | Tài khoản MySQL |
 | `DB_PASSWORD` | Trống | Mật khẩu MySQL |
-| `JPA_DDL_AUTO` | `update` | Chế độ cập nhật schema |
+| `JPA_DDL_AUTO` | `none` | Giữ `none` hoặc `validate`, schema do script SQL quản lý |
 
 Có thể tham khảo `backend/.env.example`.
 
@@ -212,7 +212,7 @@ npm install
 Tạo file `.env` trong thư mục `frontend/`:
 
 ```env
-VITE_API_BASE_URL=http://localhost:8080/api
+VITE_API_BASE_URL=http://localhost:8080/api/v1
 ```
 
 Có thể tham khảo `frontend/.env.example`.

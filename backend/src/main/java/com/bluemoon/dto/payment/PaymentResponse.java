@@ -13,8 +13,6 @@ public class PaymentResponse {
     private String paymentSource;
     private LocalDateTime paidAt;
     private Long recordedByAccountId;
-    private String notes;
-
     public PaymentResponse() {}
 
     public Long getId() { return id; }
@@ -44,6 +42,4 @@ public class PaymentResponse {
     public Long getRecordedByAccountId() { return recordedByAccountId; }
     public void setRecordedByAccountId(Long recordedByAccountId) { this.recordedByAccountId = recordedByAccountId; }
 
-    public String getNotes() { return notes; }
-    public void setNotes(String notes) { this.notes = notes; }
 }

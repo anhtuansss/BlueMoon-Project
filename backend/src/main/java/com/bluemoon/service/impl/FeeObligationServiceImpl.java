@@ -1,0 +1,243 @@
+package com.bluemoon.service.impl;
+
+import com.bluemoon.dto.fee.FeeObligationDto;
+import com.bluemoon.dto.fee.PayableObligationSnapshot;
+import com.bluemoon.dto.response.BillableApartmentSnapshot;
+import com.bluemoon.dto.response.ResidentApartmentScope;
+import com.bluemoon.entity.CollectionCampaign;
+import com.bluemoon.entity.FeeObligation;
+import com.bluemoon.entity.FeeType;
+import com.bluemoon.entity.Payment;
+import com.bluemoon.exception.AppException;
+import com.bluemoon.repository.CollectionCampaignRepository;
+import com.bluemoon.repository.FeeObligationRepository;
+import com.bluemoon.repository.FeeTypeRepository;
+import com.bluemoon.repository.PaymentRepository;
+import com.bluemoon.security.UserPrincipal;
+import com.bluemoon.service.ApartmentQueryService;
+import com.bluemoon.service.FeeObligationPaymentService;
+import com.bluemoon.service.FeeObligationQueryService;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeObligationPaymentService {
+
+    private final FeeObligationRepository feeObligationRepository;
+    private final CollectionCampaignRepository collectionCampaignRepository;
+    private final FeeTypeRepository feeTypeRepository;
+    private final ApartmentQueryService apartmentQueryService;
+    private final PaymentRepository paymentRepository;
+
+    public FeeObligationServiceImpl(FeeObligationRepository feeObligationRepository,
+                                    CollectionCampaignRepository collectionCampaignRepository,
+                                    FeeTypeRepository feeTypeRepository,
+                                    ApartmentQueryService apartmentQueryService,
+                                    PaymentRepository paymentRepository) {
+        this.feeObligationRepository = feeObligationRepository;
+        this.collectionCampaignRepository = collectionCampaignRepository;
+        this.feeTypeRepository = feeTypeRepository;
+        this.apartmentQueryService = apartmentQueryService;
+        this.paymentRepository = paymentRepository;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayableObligationSnapshot getPayableObligation(Long obligationId) {
+        FeeObligation obligation = findObligationOrThrow(obligationId);
+
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.PAID) {
+            throw new AppException("OBLIGATION_ALREADY_PAID", "Nghĩa vụ phí này đã được thanh toán", HttpStatus.CONFLICT);
+        }
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.CANCELLED) {
+            throw new AppException("OBLIGATION_CANCELLED", "Nghĩa vụ phí này đã bị hủy", HttpStatus.CONFLICT);
+        }
+
+        CollectionCampaign campaign = collectionCampaignRepository.findById(obligation.getCampaignId())
+                .orElseThrow(() -> new AppException("CAMPAIGN_NOT_FOUND", "Không tìm thấy đợt thu phí", HttpStatus.NOT_FOUND));
+
+        if (campaign.getStatus() == CollectionCampaign.CampaignStatus.CANCELLED) {
+            throw new AppException("OBLIGATION_CANCELLED", "Đợt thu phí của nghĩa vụ này đã bị hủy", HttpStatus.CONFLICT);
+        }
+
+        return new PayableObligationSnapshot(
+                obligation.getId(),
+                obligation.getCampaignId(),
+                obligation.getApartmentId(),
+                obligation.getAmountDue(),
+                campaign.getDueDate(),
+                effectiveStatus(obligation, campaign).name()
+        );
+    }
+
+    @Override
+    @Transactional
+    public void markPaid(Long obligationId) {
+        FeeObligation obligation = findObligationOrThrow(obligationId);
+
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.PAID) {
+            throw new AppException("OBLIGATION_ALREADY_PAID", "Nghĩa vụ phí này đã được thanh toán", HttpStatus.CONFLICT);
+        }
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.CANCELLED) {
+            throw new AppException("OBLIGATION_CANCELLED", "Nghĩa vụ phí này đã bị hủy", HttpStatus.CONFLICT);
+        }
+
+        obligation.setPaymentStatus(FeeObligation.PaymentStatus.PAID);
+        feeObligationRepository.save(obligation);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void markObligationAsPaid(Long obligationId, Long paymentId) {
+        markPaid(obligationId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void revertObligationPayment(Long obligationId) {
+        recalculateAfterReversal(obligationId);
+    }
+
+    @Override
+    @Transactional
+    public FeeObligation.PaymentStatus recalculateAfterReversal(Long obligationId) {
+        FeeObligation obligation = findObligationOrThrow(obligationId);
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.CANCELLED) {
+            return FeeObligation.PaymentStatus.CANCELLED;
+        }
+
+        CollectionCampaign campaign = collectionCampaignRepository.findById(obligation.getCampaignId())
+                .orElse(null);
+
+        FeeObligation.PaymentStatus nextStatus;
+        if (campaign != null && campaign.getStatus() == CollectionCampaign.CampaignStatus.CANCELLED) {
+            nextStatus = FeeObligation.PaymentStatus.CANCELLED;
+        } else if (campaign != null && campaign.getDueDate() != null && LocalDate.now().isAfter(campaign.getDueDate())) {
+            nextStatus = FeeObligation.PaymentStatus.OVERDUE;
+        } else {
+            nextStatus = FeeObligation.PaymentStatus.UNPAID;
+        }
+
+        obligation.setPaymentStatus(nextStatus);
+        feeObligationRepository.save(obligation);
+        return nextStatus;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FeeObligationDto getObligationById(UserPrincipal viewer, Long obligationId) {
+        FeeObligation obligation = findObligationOrThrow(obligationId);
+        if (viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole())) {
+            ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
+            if (scope.getApartmentId() == null || !scope.getApartmentId().equals(obligation.getApartmentId())) {
+                throw new AppException("RESIDENT_APARTMENT_SCOPE_FORBIDDEN",
+                        "Cư dân chỉ được xem nghĩa vụ phí thuộc căn hộ hiện tại của mình", HttpStatus.FORBIDDEN);
+            }
+        }
+        return mapObligations(List.of(obligation)).getFirst();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FeeObligationDto> getObligationsForViewer(UserPrincipal viewer, Long campaignId, Long apartmentId) {
+        Long scopedApartmentId = apartmentId;
+        if (viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole())) {
+            ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
+            Long residentApartmentId = scope.getApartmentId();
+            if (apartmentId != null && !apartmentId.equals(residentApartmentId)) {
+                throw new AppException("RESIDENT_APARTMENT_SCOPE_FORBIDDEN",
+                        "Cư dân chỉ được xem nghĩa vụ phí thuộc căn hộ hiện tại của mình", HttpStatus.FORBIDDEN);
+            }
+            if (residentApartmentId == null) {
+                return List.of();
+            }
+            scopedApartmentId = residentApartmentId;
+        }
+
+        List<FeeObligation> obligations;
+        if (campaignId != null && scopedApartmentId != null) {
+            obligations = feeObligationRepository.findByCampaignIdAndApartmentId(campaignId, scopedApartmentId)
+                    .map(List::of)
+                    .orElse(List.of());
+        } else if (campaignId != null) {
+            obligations = feeObligationRepository.findByCampaignId(campaignId);
+        } else if (scopedApartmentId != null) {
+            obligations = feeObligationRepository.findByApartmentId(scopedApartmentId);
+        } else {
+            obligations = feeObligationRepository.findAll();
+        }
+
+        return mapObligations(obligations);
+    }
+
+    private List<FeeObligationDto> mapObligations(List<FeeObligation> obligations) {
+        if (obligations.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, String> apartmentNumbers = apartmentQueryService.findAllActiveApartments().stream()
+                .collect(Collectors.toMap(
+                        s -> Long.valueOf(s.getApartmentId()),
+                        BillableApartmentSnapshot::getApartmentNumber,
+                        (a, b) -> a
+                ));
+
+        Set<Long> campaignIds = obligations.stream().map(FeeObligation::getCampaignId).collect(Collectors.toSet());
+        Map<Long, CollectionCampaign> campaignMap = collectionCampaignRepository.findAllById(campaignIds).stream()
+                .collect(Collectors.toMap(CollectionCampaign::getId, Function.identity()));
+
+        Set<Long> feeTypeIds = campaignMap.values().stream().map(CollectionCampaign::getFeeTypeId).collect(Collectors.toSet());
+        Map<Long, FeeType> feeTypeMap = feeTypeRepository.findAllById(feeTypeIds).stream()
+                .collect(Collectors.toMap(FeeType::getId, Function.identity()));
+
+        return obligations.stream().map(o -> {
+            FeeObligationDto dto = new FeeObligationDto();
+            dto.setId(o.getId());
+            dto.setCampaignId(o.getCampaignId());
+            dto.setApartmentId(o.getApartmentId());
+            dto.setApartmentNumber(apartmentNumbers.get(o.getApartmentId()));
+
+            CollectionCampaign campaign = campaignMap.get(o.getCampaignId());
+            if (campaign != null) {
+                dto.setCampaignTitle(campaign.getTitle());
+                dto.setFeeTypeId(campaign.getFeeTypeId());
+                FeeType feeType = feeTypeMap.get(campaign.getFeeTypeId());
+                if (feeType != null) {
+                    dto.setFeeTypeName(feeType.getName());
+                }
+            }
+
+            dto.setAreaSnapshot(o.getAreaSnapshot());
+            dto.setUnitPriceSnapshot(o.getUnitPriceSnapshot());
+            dto.setAmountDue(o.getAmountDue());
+            dto.setPaymentStatus(effectiveStatus(o, campaign).name());
+            paymentRepository.findFirstByObligationIdAndPaymentStatus(o.getId(), Payment.PaymentStatus.CONFIRMED)
+                    .ifPresent(payment -> dto.setPaidAt(payment.getPaidAt()));
+            dto.setCreatedAt(o.getCreatedAt());
+            return dto;
+        }).toList();
+    }
+
+    private FeeObligation.PaymentStatus effectiveStatus(FeeObligation obligation, CollectionCampaign campaign) {
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.UNPAID
+                && campaign != null
+                && campaign.getDueDate() != null
+                && LocalDate.now().isAfter(campaign.getDueDate())) {
+            return FeeObligation.PaymentStatus.OVERDUE;
+        }
+        return obligation.getPaymentStatus();
+    }
+
+    private FeeObligation findObligationOrThrow(Long obligationId) {
+        return feeObligationRepository.findById(obligationId)
+                .orElseThrow(() -> new AppException("OBLIGATION_NOT_FOUND", "Không tìm thấy nghĩa vụ phí", HttpStatus.NOT_FOUND));
+    }
+}

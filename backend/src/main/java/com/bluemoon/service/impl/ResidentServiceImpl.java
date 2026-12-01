@@ -1,102 +1,179 @@
 package com.bluemoon.service.impl;
 
 import com.bluemoon.dto.request.CreateResidentRequest;
+import com.bluemoon.dto.request.UpdateResidentRequest;
+import com.bluemoon.dto.response.ApartmentDto;
+import com.bluemoon.dto.response.MyResidenceDto;
+import com.bluemoon.dto.response.PageResponse;
+import com.bluemoon.dto.response.ResidentApartmentScope;
 import com.bluemoon.dto.response.ResidentDto;
+import com.bluemoon.entity.Household;
 import com.bluemoon.entity.Person;
 import com.bluemoon.exception.AppException;
+import com.bluemoon.repository.ApartmentRepository;
+import com.bluemoon.repository.HouseholdPersonRepository;
 import com.bluemoon.repository.PersonRepository;
+import com.bluemoon.security.UserPrincipal;
+import com.bluemoon.service.ApartmentQueryService;
 import com.bluemoon.service.ResidentService;
-import org.springframework.data.domain.Page;
+import com.bluemoon.service.support.ResidenceSupport;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Objects;
 
+/**
+ * Quản lý hồ sơ cư dân (F03 - Thành).
+ */
 @Service
 public class ResidentServiceImpl implements ResidentService {
 
     private final PersonRepository personRepository;
+    private final HouseholdPersonRepository householdPersonRepository;
+    private final ApartmentRepository apartmentRepository;
+    private final ApartmentQueryService apartmentQueryService;
 
-    public ResidentServiceImpl(PersonRepository personRepository) {
+    public ResidentServiceImpl(PersonRepository personRepository,
+                               HouseholdPersonRepository householdPersonRepository,
+                               ApartmentRepository apartmentRepository,
+                               ApartmentQueryService apartmentQueryService) {
         this.personRepository = personRepository;
+        this.householdPersonRepository = householdPersonRepository;
+        this.apartmentRepository = apartmentRepository;
+        this.apartmentQueryService = apartmentQueryService;
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<ResidentDto> getAllResidents() {
-        return personRepository.findAll().stream()
-                .map(this::mapToDto)
-                .collect(Collectors.toList());
+    public PageResponse<ResidentDto> getResidents(String keyword, int page, int size) {
+        PageRequest pageRequest = ResidenceSupport.pageRequest(page, size, Sort.by("fullName", "personId"));
+        String term = ResidenceSupport.keywordOrEmpty(keyword);
+        // Không dùng search("") vì LIKE trên cột NULL sẽ loại hồ sơ thiếu SĐT/CCCD
+        return PageResponse.from((term.isEmpty()
+                ? personRepository.findAll(pageRequest)
+                : personRepository.search(term, pageRequest))
+                .map(ResidenceSupport::toDto));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Page<ResidentDto> getResidents(String keyword, int page, int size) {
-        PageRequest pageRequest = PageRequest.of(page, Math.min(size, 100));
-        Page<Person> pageResult = (keyword != null && !keyword.trim().isEmpty())
-                ? personRepository.findByFullNameContainingIgnoreCase(keyword.trim(), pageRequest)
-                : personRepository.findAll(pageRequest);
-        return pageResult.map(this::mapToDto);
+    public ResidentDto getResidentById(UserPrincipal viewer, Long id) {
+        checkOwnProfile(viewer, id);
+        return ResidenceSupport.toDto(personRepository.findById(id).orElseThrow(this::notFound));
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public ResidentDto getResidentById(Long id) {
-        Person person = personRepository.findById(id)
-                .orElseThrow(() -> new AppException("RESIDENT_NOT_FOUND", "Không tìm thấy hồ sơ cư dân", HttpStatus.NOT_FOUND));
-        return mapToDto(person);
-    }
-
-    @Override
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResidentDto createResident(CreateResidentRequest request) {
-        if (request.getIdentityNumber() != null && !request.getIdentityNumber().trim().isEmpty()) {
-            if (personRepository.existsByIdentityNumber(request.getIdentityNumber().trim())) {
-                throw new AppException("DUPLICATE_IDENTITY_NUMBER", "Số CMND/CCCD đã tồn tại trên hệ thống", HttpStatus.CONFLICT);
-            }
+        String identityNumber = ResidenceSupport.blankToNull(request.getIdentityNumber());
+        if (identityNumber != null && personRepository.existsByIdentityNumber(identityNumber)) {
+            throw duplicateIdentity();
         }
 
         Person person = new Person(
-                request.getFullName(),
-                request.getPhone(),
-                request.getEmail(),
-                request.getIdentityNumber()
+                request.getFullName().trim(),
+                ResidenceSupport.blankToNull(request.getPhone()),
+                ResidenceSupport.blankToNull(request.getEmail()),
+                identityNumber
         );
-        Person saved = personRepository.save(person);
-        // TODO [Thành - Week 1]: Liên kết cư dân với hộ gia đình/căn hộ ban đầu nếu có thông tin
-        return mapToDto(saved);
+        try {
+            return ResidenceSupport.toDto(personRepository.saveAndFlush(person));
+        } catch (DataIntegrityViolationException e) {
+            throw duplicateIdentity();
+        }
     }
 
     @Override
-    @Transactional
-    public ResidentDto updateResident(Long id, CreateResidentRequest request) {
-        Person person = personRepository.findById(id)
-                .orElseThrow(() -> new AppException("RESIDENT_NOT_FOUND", "Không tìm thấy hồ sơ cư dân", HttpStatus.NOT_FOUND));
+    @Transactional(rollbackFor = Exception.class)
+    public ResidentDto updateResident(UserPrincipal viewer, Long id, UpdateResidentRequest request) {
+        checkOwnProfile(viewer, id);
+        Person person = personRepository.findById(id).orElseThrow(this::notFound);
 
-        if (request.getIdentityNumber() != null && !request.getIdentityNumber().trim().isEmpty()
-                && !request.getIdentityNumber().equals(person.getIdentityNumber())) {
-            if (personRepository.existsByIdentityNumber(request.getIdentityNumber().trim())) {
-                throw new AppException("DUPLICATE_IDENTITY_NUMBER", "Số CMND/CCCD đã tồn tại trên hệ thống", HttpStatus.CONFLICT);
-            }
+        if (ResidenceSupport.isResident(viewer)) {
+            // Họ tên và CCCD là thông tin định danh, chỉ BQT/NV được sửa
+            checkUnchanged(request.getFullName(), person.getFullName());
+            checkUnchanged(request.getIdentityNumber(), person.getIdentityNumber());
         }
 
-        person.setFullName(request.getFullName());
-        person.setPhone(request.getPhone());
-        person.setEmail(request.getEmail());
-        person.setIdentityNumber(request.getIdentityNumber());
-        return mapToDto(person);
+        if (request.getFullName() != null) {
+            if (request.getFullName().isBlank()) {
+                throw new AppException("VALIDATION_FAILED", "Họ và tên không được để trống", HttpStatus.BAD_REQUEST);
+            }
+            person.setFullName(request.getFullName().trim());
+        }
+        if (request.getPhone() != null) {
+            person.setPhone(ResidenceSupport.blankToNull(request.getPhone()));
+        }
+        if (request.getEmail() != null) {
+            person.setEmail(ResidenceSupport.blankToNull(request.getEmail()));
+        }
+        if (request.getIdentityNumber() != null) {
+            String identityNumber = ResidenceSupport.blankToNull(request.getIdentityNumber());
+            if (identityNumber != null
+                    && !identityNumber.equalsIgnoreCase(person.getIdentityNumber())
+                    && personRepository.existsByIdentityNumber(identityNumber)) {
+                throw duplicateIdentity();
+            }
+            person.setIdentityNumber(identityNumber);
+        }
+
+        try {
+            personRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            throw duplicateIdentity();
+        }
+        return ResidenceSupport.toDto(person);
     }
 
-    private ResidentDto mapToDto(Person p) {
-        return new ResidentDto(
-                String.valueOf(p.getPersonId()),
-                p.getFullName(),
-                p.getPhone(),
-                p.getEmail(),
-                p.getIdentityNumber()
-        );
+    @Override
+    @Transactional(readOnly = true)
+    public MyResidenceDto getMyResidence(Long accountId) {
+        ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(accountId);
+        if (scope.getPersonId() == null) {
+            return new MyResidenceDto(String.valueOf(accountId), null, null, null);
+        }
+
+        Person person = personRepository.findById(scope.getPersonId()).orElseThrow(this::notFound);
+
+        MyResidenceDto.HouseholdRef household = householdPersonRepository
+                .findByPerson_PersonIdAndEndDateIsNull(scope.getPersonId())
+                .map(membership -> {
+                    Household current = membership.getHousehold();
+                    return new MyResidenceDto.HouseholdRef(
+                            String.valueOf(current.getHouseholdId()), current.getHouseholdName());
+                })
+                .orElse(null);
+
+        ApartmentDto apartment = scope.getApartmentId() == null ? null
+                : apartmentRepository.findById(scope.getApartmentId()).map(ResidenceSupport::toDto).orElse(null);
+
+        return new MyResidenceDto(String.valueOf(accountId), ResidenceSupport.toDto(person), household, apartment);
+    }
+
+    private void checkOwnProfile(UserPrincipal viewer, Long personId) {
+        if (ResidenceSupport.isResident(viewer) && !Objects.equals(viewer.getPersonId(), personId)) {
+            throw ResidenceSupport.scopeForbidden();
+        }
+    }
+
+    private void checkUnchanged(String requested, String current) {
+        if (requested != null
+                && !Objects.equals(ResidenceSupport.blankToNull(requested), current)) {
+            throw new AppException("FORBIDDEN", "Cư dân chỉ được cập nhật số điện thoại và email",
+                    HttpStatus.FORBIDDEN);
+        }
+    }
+
+    private AppException notFound() {
+        return new AppException("RESIDENT_NOT_FOUND", "Không tìm thấy hồ sơ cư dân", HttpStatus.NOT_FOUND);
+    }
+
+    private AppException duplicateIdentity() {
+        return new AppException("DUPLICATE_IDENTITY_NUMBER", "Số CMND/CCCD đã tồn tại trên hệ thống",
+                HttpStatus.CONFLICT);
     }
 }

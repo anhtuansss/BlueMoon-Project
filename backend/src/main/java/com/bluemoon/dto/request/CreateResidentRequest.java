@@ -1,14 +1,24 @@
 package com.bluemoon.dto.request;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 public class CreateResidentRequest {
 
     @NotBlank(message = "Họ và tên không được để trống")
+    @Size(max = 100, message = "Họ và tên tối đa 100 ký tự")
     private String fullName;
 
+    @Pattern(regexp = "^\\s*$|^\\s*\\+?[0-9]{8,14}\\s*$", message = "Số điện thoại không hợp lệ")
     private String phone;
+
+    @Email(message = "Email không hợp lệ")
+    @Size(max = 254, message = "Email tối đa 254 ký tự")
     private String email;
+
+    @Size(max = 20, message = "Số CMND/CCCD tối đa 20 ký tự")
     private String identityNumber;
 
     public CreateResidentRequest() {}

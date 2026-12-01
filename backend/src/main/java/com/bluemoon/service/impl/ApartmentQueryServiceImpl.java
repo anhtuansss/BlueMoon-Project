@@ -4,20 +4,23 @@ import com.bluemoon.dto.response.BillableApartmentSnapshot;
 import com.bluemoon.dto.response.ResidentApartmentScope;
 import com.bluemoon.entity.Account;
 import com.bluemoon.entity.Apartment;
-import com.bluemoon.entity.HouseholdPerson;
 import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.AccountRepository;
 import com.bluemoon.repository.ApartmentRepository;
 import com.bluemoon.repository.HouseholdApartmentRepository;
 import com.bluemoon.repository.HouseholdPersonRepository;
 import com.bluemoon.service.ApartmentQueryService;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Collectors;
 
+/**
+ * Hợp đồng nội bộ F03 cung cấp cho F05, F06, F07 (API_CONTRACT.md mục 4.1).
+ */
 @Service
 public class ApartmentQueryServiceImpl implements ApartmentQueryService {
 
@@ -36,64 +39,72 @@ public class ApartmentQueryServiceImpl implements ApartmentQueryService {
         this.householdApartmentRepository = householdApartmentRepository;
     }
 
+    /** Mọi căn hộ đang hoạt động, kể cả căn trống, sắp theo mã căn hộ. */
     @Override
     @Transactional(readOnly = true)
     public List<BillableApartmentSnapshot> findAllActiveApartments() {
-        // Trả về tất cả căn hộ đang hoạt động (kể cả căn hộ trống) cho F05 lập campaign
         return apartmentRepository.findByIsActiveTrue().stream()
-                .map(apt -> new BillableApartmentSnapshot(
-                        String.valueOf(apt.getApartmentId()),
-                        apt.getApartmentNumber(),
-                        apt.getArea(),
-                        apt.getIsActive()
-                ))
-                .collect(Collectors.toList());
+                .sorted(Comparator.comparing(Apartment::getApartmentNumber))
+                .map(this::toSnapshot)
+                .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public BillableApartmentSnapshot getActiveApartment(String apartmentId) {
-        Long id = Long.valueOf(apartmentId);
-        Apartment apt = apartmentRepository.findById(id)
-                .orElseThrow(() -> new AppException("APARTMENT_NOT_FOUND", "Không tìm thấy căn hộ", HttpStatus.NOT_FOUND));
+        Apartment apartment = apartmentRepository.findById(parseId(apartmentId))
+                .orElseThrow(this::apartmentNotFound);
 
-        if (Boolean.FALSE.equals(apt.getIsActive())) {
-            throw new AppException("APARTMENT_NOT_ACTIVE", "Căn hộ không ở trạng thái hoạt động", HttpStatus.UNPROCESSABLE_ENTITY);
+        if (!Boolean.TRUE.equals(apartment.getIsActive())) {
+            throw new AppException("APARTMENT_NOT_ACTIVE", "Căn hộ không ở trạng thái hoạt động",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
         }
-
-        return new BillableApartmentSnapshot(
-                String.valueOf(apt.getApartmentId()),
-                apt.getApartmentNumber(),
-                apt.getArea(),
-                apt.getIsActive()
-        );
+        return toSnapshot(apartment);
     }
 
+    /**
+     * Căn hộ hiện tại = căn hộ của hộ mà người sở hữu tài khoản đang thuộc (các liên kết chưa có end_date).
+     * apartmentId null nếu chưa gắn hộ hoặc hộ chưa gắn căn hộ.
+     */
     @Override
     @Transactional(readOnly = true)
     public ResidentApartmentScope getCurrentApartmentForAccount(Long accountId) {
         Account account = accountRepository.findById(accountId)
-                .orElseThrow(() -> new AppException("ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new AppException("ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản",
+                        HttpStatus.NOT_FOUND));
 
         if (account.getPerson() == null) {
             return new ResidentApartmentScope(accountId, null, null);
         }
 
         Long personId = account.getPerson().getPersonId();
-        // Tìm hộ gia đình đang ở
-        List<HouseholdPerson> list = householdPersonRepository.findByPerson_PersonId(personId);
-        Long apartmentId = null;
-
-        for (HouseholdPerson hp : list) {
-            if (hp.getEndDate() == null) { // Đang ở
-                var haOpt = householdApartmentRepository.findActiveByHouseholdId(hp.getHousehold().getHouseholdId());
-                if (haOpt.isPresent()) {
-                    apartmentId = haOpt.get().getApartment().getApartmentId();
-                    break;
-                }
-            }
-        }
+        Long apartmentId = householdPersonRepository.findByPerson_PersonIdAndEndDateIsNull(personId)
+                .flatMap(membership -> householdApartmentRepository
+                        .findActiveByHouseholdId(membership.getHousehold().getHouseholdId()))
+                .map(assignment -> assignment.getApartment().getApartmentId())
+                .orElse(null);
 
         return new ResidentApartmentScope(accountId, personId, apartmentId);
+    }
+
+    private BillableApartmentSnapshot toSnapshot(Apartment apartment) {
+        return new BillableApartmentSnapshot(
+                String.valueOf(apartment.getApartmentId()),
+                apartment.getApartmentNumber(),
+                apartment.getArea(),
+                apartment.getIsActive()
+        );
+    }
+
+    private Long parseId(String apartmentId) {
+        try {
+            return Long.valueOf(apartmentId);
+        } catch (NumberFormatException e) {
+            throw apartmentNotFound();
+        }
+    }
+
+    private AppException apartmentNotFound() {
+        return new AppException("APARTMENT_NOT_FOUND", "Không tìm thấy căn hộ", HttpStatus.NOT_FOUND);
     }
 }

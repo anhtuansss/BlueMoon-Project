@@ -2,7 +2,7 @@ package com.bluemoon.entity;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Entity
 @Table(name = "Apartment")
@@ -23,7 +23,7 @@ public class Apartment {
     private Boolean isActive = true;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private Instant createdAt = Instant.now();
 
     public Apartment() {}
 
@@ -31,7 +31,7 @@ public class Apartment {
         this.apartmentNumber = apartmentNumber;
         this.area = area;
         this.isActive = true;
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = Instant.now();
     }
 
     public Long getApartmentId() {
@@ -66,11 +66,11 @@ public class Apartment {
         isActive = active;
     }
 
-    public LocalDateTime getCreatedAt() {
+    public Instant getCreatedAt() {
         return createdAt;
     }
 
-    public void setCreatedAt(LocalDateTime createdAt) {
+    public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
     }
 }

@@ -1,11 +1,11 @@
 # BlueMoon V1 — API Contract F03–F05–F06–F07
 
-> **Tài liệu cho AI coding agent và thành viên triển khai.** Đọc file này cùng `BlueMoonV1_schema_revised.sql` trước khi code. Đây là contract tích hợp giữa các module, không phải tài liệu hướng dẫn kiến trúc tổng thể.
+> **Tài liệu cho AI coding agent và thành viên triển khai.** Đọc file này cùng `BlueMoonV1_schema_revised_3.sql` trước khi code. Đây là contract tích hợp giữa các module, không phải tài liệu hướng dẫn kiến trúc tổng thể.
 
 ## 1. Quy tắc bắt buộc khi vibecode
 
 1. **Không tự ý đổi** tên bảng/cột, enum, endpoint, request/response field hoặc business rule trong file này.
-2. Database baseline là `BlueMoonV1_schema_revised.sql`. Không tạo lại bảng hoặc thêm field nếu schema chưa có; nếu thật sự cần thay đổi, đề xuất migration và cập nhật contract trước.
+2. Database baseline là `BlueMoonV1_schema_revised_3.sql`. Không tạo lại bảng hoặc thêm field nếu schema chưa có; nếu thật sự cần thay đổi, đề xuất migration và cập nhật contract trước.
 3. Backend là **Spring Boot modular monolith**. Module gọi nhau qua service/interface nội bộ, không gọi HTTP đến chính backend.
 4. Không query hoặc sửa trực tiếp bảng do module khác sở hữu. Dùng service contract ở mục 6.
 5. Không hard-code tài khoản ngân hàng, JWT secret, SePay credential hoặc dữ liệu cá nhân thật.
@@ -89,6 +89,21 @@ HTTP status: `200` đọc/cập nhật; `201` tạo mới; `400` validation; `40
 | GET/POST | `/households` | BQT/NV | Tra cứu/tạo hộ |
 | POST | `/households/{householdId}/members` | BQT/NV | Thêm thành viên |
 | GET | `/me/residence` | RESIDENT | Hồ sơ và căn hộ hiện tại của tài khoản |
+| GET | `/apartments/{apartmentId}/households` | BQT/NV | Các hộ đã và đang ở căn hộ: `householdId`, `householdName`, `startDate`, `endDate` |
+| POST | `/apartments` | BQT/NV | `{ apartmentNumber, area }` |
+| PUT | `/apartments/{apartmentId}` | BQT/NV | `{ apartmentNumber, area }`; không đổi trạng thái |
+| DELETE | `/apartments/{apartmentId}` | BQT/NV | Ngừng sử dụng (không xóa vật lý); `409` nếu còn hộ hoặc người tạm trú |
+| POST | `/apartments/{apartmentId}/activate` | BQT/NV | Kích hoạt lại căn hộ |
+| GET | `/households/{householdId}` | BQT/NV | Chi tiết hộ |
+| PATCH | `/households/{householdId}` | BQT/NV | `{ householdName?, contactPhone? }`; `contactPhone` rỗng để xóa; chỉ hộ đang hoạt động |
+| POST | `/households/{householdId}/move-out` | BQT/NV | Cả hộ chuyển đi: `{ effectiveDate?, notes? }` |
+| POST | `/households/{householdId}/members/{personId}/move-out` | BQT/NV | Một thành viên chuyển đi: `{ effectiveDate?, notes? }` |
+| GET | `/households/{householdId}/history` | BQT/NV | Lịch sử căn hộ và thành viên của hộ |
+| GET | `/residence-changes` | BQT/NV | Lọc `changeType`, `personId`, `apartmentId`, `keyword`; phân trang |
+| POST | `/residence-changes` | BQT/NV | Chỉ `TEMPORARY_RESIDENCE`/`TEMPORARY_ABSENCE`: `{ personId, apartmentId, changeType, effectiveFrom, effectiveTo?, notes? }` |
+| POST | `/residence-changes/{residenceChangeId}/end` | BQT/NV | `{ effectiveTo }` bắt buộc, không ở tương lai; áp dụng khi chưa kết thúc hoặc ngày kết thúc dự kiến còn ở tương lai |
+
+`MOVE_IN` và `MOVE_OUT` được ghi tự động khi thêm thành viên hoặc cho chuyển đi. Khi chuyển đi, đợt tạm vắng còn hiệu lực (chưa kết thúc hoặc ngày kết thúc còn ở tương lai) được đóng theo ngày chuyển đi. Khi vào hộ, đợt tạm trú còn hiệu lực tại căn hộ đó được đóng theo ngày vào hộ. Đợt đã kết thúc không bị sửa: ngày chuyển đi hoặc ngày vào hộ nằm trước ngày kết thúc của đợt đó bị từ chối (`400 INVALID_END_DATE` / `INVALID_START_DATE`).
 
 DTO căn hộ F05 cần dùng:
 
@@ -308,7 +323,7 @@ Service nội bộ tối thiểu:
 
 ## 8. Baseline cần nhớ
 
-- Database: `BlueMoonV1_schema_revised.sql`.
+- Database: `BlueMoonV1_schema_revised_3.sql`.
 - ERD: ERD đã được nhóm chốt.
 - Requirement: BlueMoon SRS v1.1 và file phân chia công việc.
 - Nếu tài liệu mâu thuẫn: ưu tiên quyết định nghiệp vụ đã chốt trong SRS/nhóm; schema là baseline triển khai hiện tại. Nếu cần đổi schema, phải tạo migration và cập nhật file này trước khi code tiếp.

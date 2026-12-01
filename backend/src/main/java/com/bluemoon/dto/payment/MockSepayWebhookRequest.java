@@ -1,5 +1,6 @@
 package com.bluemoon.dto.payment;
 
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -8,6 +9,7 @@ import java.math.BigDecimal;
 public class MockSepayWebhookRequest {
 
     @NotBlank(message = "transactionId không được để trống")
+    @Size(max = 100, message = "transactionId tối đa 100 ký tự")
     private String transactionId;
 
     @NotNull(message = "amount không được để trống")

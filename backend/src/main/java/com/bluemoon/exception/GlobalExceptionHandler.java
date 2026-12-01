@@ -5,6 +5,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
@@ -35,6 +41,29 @@ public class GlobalExceptionHandler {
         }
         ErrorResponse response = new ErrorResponse("VALIDATION_FAILED", "Dữ liệu đầu vào không hợp lệ", details);
         return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        ErrorResponse response = new ErrorResponse("VALIDATION_FAILED",
+                "Tham số không đúng định dạng: " + ex.getName());
+        return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        ErrorResponse response = new ErrorResponse("VALIDATION_FAILED", "Nội dung yêu cầu không đúng định dạng");
+        return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+    }
+
+    /** Lỗi chuẩn của Spring MVC (thiếu tham số, sai method, sai Content-Type, không có đường dẫn). */
+    @ExceptionHandler({MissingServletRequestParameterException.class, HttpRequestMethodNotSupportedException.class,
+            HttpMediaTypeNotSupportedException.class, NoResourceFoundException.class})
+    public ResponseEntity<ErrorResponse> handleRequestError(Exception ex) {
+        org.springframework.web.ErrorResponse springError = (org.springframework.web.ErrorResponse) ex;
+        HttpStatus status = HttpStatus.valueOf(springError.getStatusCode().value());
+        ErrorResponse response = new ErrorResponse(status.name(), "Yêu cầu không hợp lệ");
+        return ResponseEntity.status(status).headers(springError.getHeaders()).body(response);
     }
 
     @ExceptionHandler(AuthenticationException.class)

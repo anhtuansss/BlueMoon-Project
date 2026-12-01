@@ -5,7 +5,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "payment_request")
+@Table(name = "PaymentRequest")
 public class PaymentRequest {
 
     @Id
@@ -22,17 +22,17 @@ public class PaymentRequest {
     @Column(name = "apartment_id", nullable = false)
     private Long apartmentId;
 
-    @Column(name = "created_by_account_id", nullable = false)
+    @Column(name = "created_by", nullable = false)
     private Long createdByAccountId;
 
-    @Column(nullable = false, precision = 15, scale = 2)
+    @Column(name = "amount", nullable = false, precision = 16, scale = 0)
     private BigDecimal amount;
 
-    @Column(name = "payment_reference", nullable = false, unique = true, length = 64)
+    @Column(name = "payment_reference", nullable = false, unique = true, length = 100)
     private String paymentReference;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(name = "status", nullable = false)
     private RequestStatus status = RequestStatus.PENDING;
 
     @Column(name = "expires_at", nullable = false)
@@ -41,8 +41,8 @@ public class PaymentRequest {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    @Column(name = "matched_at")
+    private LocalDateTime matchedAt;
 
     public enum RequestStatus {
         PENDING, MATCHED, EXPIRED, CANCELLED
@@ -51,15 +51,12 @@ public class PaymentRequest {
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
-        updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    protected void onUpdate() {
-        updatedAt = LocalDateTime.now();
     }
 
     public PaymentRequest() {}
+
+    public LocalDateTime getMatchedAt() { return matchedAt; }
+    public void setMatchedAt(LocalDateTime matchedAt) { this.matchedAt = matchedAt; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -91,6 +88,4 @@ public class PaymentRequest {
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

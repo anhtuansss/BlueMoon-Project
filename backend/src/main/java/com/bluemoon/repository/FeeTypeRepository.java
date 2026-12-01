@@ -9,7 +9,9 @@ import java.util.Optional;
 
 @Repository
 public interface FeeTypeRepository extends JpaRepository<FeeType, Long> {
-    Optional<FeeType> findByCode(String code);
     List<FeeType> findByIsActiveTrue();
-    boolean existsByCode(String code);
+    List<FeeType> findByIsActiveTrueOrderByIdAsc();
+    List<FeeType> findAllByOrderByIdAsc();
+    Optional<FeeType> findByName(String name);
+    boolean existsByName(String name);
 }

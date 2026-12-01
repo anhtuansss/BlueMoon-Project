@@ -5,8 +5,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "fee_obligation", uniqueConstraints = {
-    @UniqueConstraint(name = "uq_campaign_apartment", columnNames = {"campaign_id", "apartment_id"})
+@Table(name = "FeeObligation", uniqueConstraints = {
+    @UniqueConstraint(name = "uq_obligation_campaign_apartment", columnNames = {"campaign_id", "apartment_id"}),
+    @UniqueConstraint(name = "uq_obligation_id_apartment", columnNames = {"obligation_id", "apartment_id"})
 })
 public class FeeObligation {
 
@@ -21,52 +22,33 @@ public class FeeObligation {
     @Column(name = "apartment_id", nullable = false)
     private Long apartmentId;
 
-    @Column(name = "fee_type_id", nullable = false)
-    private Long feeTypeId;
-
-    @Column(name = "area_snapshot", nullable = false, precision = 8, scale = 2)
+    @Column(name = "area_snapshot", nullable = false, precision = 10, scale = 2)
     private BigDecimal areaSnapshot;
 
-    @Column(name = "unit_price_snapshot", nullable = false, precision = 15, scale = 2)
+    @Column(name = "unit_price_snapshot", nullable = false, precision = 14, scale = 2)
     private BigDecimal unitPriceSnapshot;
 
-    @Column(name = "amount_due", nullable = false, precision = 15, scale = 2)
+    @Column(name = "amount_due", nullable = false, precision = 16, scale = 0)
     private BigDecimal amountDue;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private ObligationStatus status = ObligationStatus.UNPAID;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_status", nullable = false)
     private PaymentStatus paymentStatus = PaymentStatus.UNPAID;
 
-    @Column(name = "paid_at")
-    private LocalDateTime paidAt;
-
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
-
-    public enum ObligationStatus {
-        UNPAID, PAID, CANCELLED
-    }
-
     public enum PaymentStatus {
-        UNPAID, PENDING, PAID, REVERSED
+        UNPAID, PAID, OVERDUE, CANCELLED
     }
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now();
-        updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    protected void onUpdate() {
-        updatedAt = LocalDateTime.now();
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+        if (paymentStatus == null) {
+            paymentStatus = PaymentStatus.UNPAID;
+        }
     }
 
     public FeeObligation() {}
@@ -80,8 +62,6 @@ public class FeeObligation {
     public Long getApartmentId() { return apartmentId; }
     public void setApartmentId(Long apartmentId) { this.apartmentId = apartmentId; }
 
-    public Long getFeeTypeId() { return feeTypeId; }
-    public void setFeeTypeId(Long feeTypeId) { this.feeTypeId = feeTypeId; }
 
     public BigDecimal getAreaSnapshot() { return areaSnapshot; }
     public void setAreaSnapshot(BigDecimal areaSnapshot) { this.areaSnapshot = areaSnapshot; }
@@ -92,18 +72,12 @@ public class FeeObligation {
     public BigDecimal getAmountDue() { return amountDue; }
     public void setAmountDue(BigDecimal amountDue) { this.amountDue = amountDue; }
 
-    public ObligationStatus getStatus() { return status; }
-    public void setStatus(ObligationStatus status) { this.status = status; }
 
     public PaymentStatus getPaymentStatus() { return paymentStatus; }
     public void setPaymentStatus(PaymentStatus paymentStatus) { this.paymentStatus = paymentStatus; }
 
-    public LocalDateTime getPaidAt() { return paidAt; }
-    public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

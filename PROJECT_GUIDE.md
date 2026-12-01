@@ -110,7 +110,8 @@ BlueMoon-Project/
 ├── .gitignore                          # Cấu hình Git ignore chung
 ├── README.md                           # Tài liệu giới thiệu & khởi động nhanh
 ├── PROJECT_GUIDE.md                    # Tài liệu này (Single Source of Truth)
-├── BlueMoonV1_schema.sql               # Script DDL MySQL chuẩn đã chốt
+├── database/
+│   └── BlueMoonV1_schema_revised_3.sql  # Script DDL MySQL chuẩn đã chốt
 ├── docs/
 │   ├── SRS.md                         # Đặc tả yêu cầu phần mềm chi tiết v1.0
 │   └── API_CONTRACT.md                 # Hợp đồng API chi tiết giữa các module
@@ -162,7 +163,7 @@ BlueMoon-Project/
 1. Cài đặt MySQL 8.0.16+.
 2. Tạo CSDL và nạp bảng bằng file script chuẩn:
    ```bash
-   mysql -u root -p < database/schema.sql
+   mysql -u root -p < database/BlueMoonV1_schema_revised_3.sql
    ```
 
 #### Khởi chạy Backend (Spring Boot)
@@ -170,7 +171,7 @@ BlueMoon-Project/
    - `SERVER_PORT`: Cổng chạy backend (mặc định: `8080`).
    - `DB_HOST`: Địa chỉ máy chủ MySQL (mặc định: `localhost`).
    - `DB_PORT`: Cổng MySQL (mặc định: `3306`).
-   - `DB_NAME`: Tên cơ sở dữ liệu (mặc định: `bluemoon_db` hoặc `BlueMoonV1`).
+   - `DB_NAME`: Tên cơ sở dữ liệu (mặc định: `BlueMoonV1`).
    - `DB_USERNAME`: Tài khoản MySQL (mặc định: `root`).
    - `DB_PASSWORD`: Mật khẩu MySQL.
    - `SEPAY_API_KEY`: Khóa xác thực webhook từ SePay.
@@ -214,7 +215,7 @@ BlueMoon-Project/
 <a name="d-database-rules"></a>
 ## D. Database Rules (Quy tắc Cơ sở dữ liệu)
 
-Toàn bộ hệ thống tuân thủ nghiêm ngặt theo CSDL [BlueMoonV1_schema.sql](BlueMoon-Project/database/schema.sql).
+Toàn bộ hệ thống tuân thủ nghiêm ngặt theo CSDL [BlueMoonV1_schema_revised_3.sql](database/BlueMoonV1_schema_revised_3.sql).
 
 ### 1. Phân nhóm dữ liệu & Bảng CSDL
 
@@ -349,7 +350,7 @@ public interface ApartmentQueryService {
     List<BillableApartmentSnapshot> findAllActiveApartments();
 
     // Lấy thông tin snapshot của 1 căn hộ
-    BillableApartmentSnapshot getActiveApartment(Long apartmentId);
+    BillableApartmentSnapshot getActiveApartment(String apartmentId);
 
     // Xác định căn hộ hiện tại của tài khoản cư dân đang đăng nhập
     ResidentApartmentScope getCurrentApartmentForAccount(Long accountId);
@@ -502,10 +503,10 @@ Tuyệt đối **KHÔNG commit**:
 Tất cả các AI Coding Agent (Cursor, GitHub Copilot, Gemini CLI, Claude Code, Antigravity,...) khi làm việc trong repository này **bắt buộc tuân thủ 12 điều răn sau**:
 
 1. **Đọc `PROJECT_GUIDE.md` đầu tiên:** Nắm rõ phạm vi dự án, vai trò, phân công module và quy tắc dữ liệu trước khi viết bất kỳ dòng code nào.
-2. **Đọc tài liệu module liên quan:** Nếu làm việc với F03–F07, phải đọc kỹ `docs/API_CONTRACT.md` và `BlueMoonV1_schema.sql`.
+2. **Đọc tài liệu module liên quan:** Nếu làm việc với F03–F07, phải đọc kỹ `docs/API_CONTRACT.md` và `BlueMoonV1_schema_revised_3.sql`.
 3. **Kiểm tra code hiện có trước khi sửa:** Không tạo lại các class, component, helper, enum hoặc hàm đã có sẵn trong codebase.
 4. **Không tự ý thay đổi Scope & Rules:** Tuyệt đối không tự suy diễn thêm tính năng (như đòi thêm bảng, thêm vai trò SuperAdmin, thêm xuất Excel, hay đổi sang thanh toán trả góp).
-5. **Không sửa đổi Schema CSDL:** Bảng, tên cột, khóa ngoại, kiểu dữ liệu đã được chốt trong `BlueMoonV1_schema.sql`. Không tự tạo migration làm lệch schema.
+5. **Không sửa đổi Schema CSDL:** Bảng, tên cột, khóa ngoại, kiểu dữ liệu đã được chốt trong `BlueMoonV1_schema_revised_3.sql`. Không tự tạo migration làm lệch schema.
 6. **Không xâm phạm Module của người khác:** Chỉ thao tác trên các file thuộc module được phân công. Nếu cần dữ liệu từ module khác, chỉ được sử dụng Service Interface đã quy định (mục E).
 7. **Không hardcode thông tin bảo mật:** Không ghi cứng mật khẩu, tài khoản ngân hàng, mã bí mật trong code. Sử dụng biến môi trường.
 8. **Đảm bảo tính trọn vẹn dữ liệu (Transaction):** Các thao tác cập nhật nhiều bảng phải luôn được bao bọc trong transaction thích hợp.
@@ -528,7 +529,7 @@ Tất cả các AI Coding Agent (Cursor, GitHub Copilot, Gemini CLI, Claude Code
 Một công việc (Task / User Story) chỉ được coi là **HOÀN THÀNH (DONE)** khi đạt đầy đủ các tiêu chuẩn sau:
 
 1. **Đúng nghiệp vụ:** Thực hiện chính xác yêu cầu trong `SRS.md` và các quy tắc nghiệp vụ tại Mục F.
-2. **Tuân thủ thiết kế CSDL:** Khớp 100% với cấu trúc bảng, kiểu dữ liệu và ràng buộc của `BlueMoonV1_schema.sql`.
+2. **Tuân thủ thiết kế CSDL:** Khớp 100% với cấu trúc bảng, kiểu dữ liệu và ràng buộc của `BlueMoonV1_schema_revised_3.sql`.
 3. **Khớp API Contract:** Request body, Response body, HTTP Status Code và Error Code khớp hoàn toàn với `docs/API_CONTRACT.md`.
 4. **Không ảnh hưởng module khác:** Module hoạt động độc lập, chỉ gọi các module khác qua Service Interface, không gây lỗi cho các phần khác.
 5. **Đầy đủ xử lý ngoại lệ & Validation:** Các trường hợp thiếu dữ liệu, sai dữ liệu, dữ liệu rỗng, trùng lặp đều được bắt lỗi và phản hồi thân thiện.
@@ -547,7 +548,7 @@ Mục này ghi nhận các điểm khác biệt hoặc thông tin cần 4 thành
 
 | STT | Vấn đề / Điểm mâu thuẫn | Hiện trạng trong tài liệu | Hướng đề xuất giải quyết | Trạng thái |
 |---|---|---|---|:---:|
-| 1 | **Đối tượng chịu công nợ phí bắt buộc** | `SRS.md` có chỗ đề cập "Công nợ theo dõi theo hộ gia đình", nhưng `BlueMoonV1_schema.sql` và `API_CONTRACT.md` đã chốt "Nghĩa vụ phí tạo theo Căn hộ (`apartment_id`)". | **Đã thống nhất theo Schema & Contract:** Nghĩa vụ thu phí gắn với Căn hộ. Bổ sung liên kết lịch sử để biết căn hộ đó tại thời điểm thu do hộ nào đang ở. | **ĐÃ CHỐT** |
+| 1 | **Đối tượng chịu công nợ phí bắt buộc** | `SRS.md` có chỗ đề cập "Công nợ theo dõi theo hộ gia đình", nhưng `BlueMoonV1_schema_revised_3.sql` và `API_CONTRACT.md` đã chốt "Nghĩa vụ phí tạo theo Căn hộ (`apartment_id`)". | **Đã thống nhất theo Schema & Contract:** Nghĩa vụ thu phí gắn với Căn hộ. Bổ sung liên kết lịch sử để biết căn hộ đó tại thời điểm thu do hộ nào đang ở. | **ĐÃ CHỐT** |
 | 2 | **Ngôn ngữ mã nguồn Frontend** | Khung ban đầu scaffold dùng TypeScript (`.ts`, `.tsx`), nhưng nhánh UI demo chuyển sang JavaScript (`.jsx`). | Nhóm cần chốt tiếp tục code bằng JavaScript (`.jsx`) kết hợp propTypes hoặc tái chuẩn hóa lại TypeScript để nhất quán toàn dự án. | **CẦN HỌP CHỐT** |
 | 3 | **Môi trường Test Webhook SePay** | Chưa có tài khoản ngân hàng và SePay API Key môi trường staging thực tế. | Xây dựng 1 Mock SePay Controller nội bộ ở backend để giả lập bắn webhook IPN phục vụ kiểm thử tự động trước khi tích hợp SePay thật. | **ĐỀ XUẤT** |
 | 4 | **Định dạng số tiền hiển thị trên UI** | Schema lưu số nguyên VND (`100000`), mock UI hiển thị dạng viết tắt (`100k`, `92,8 triệu ₫`). | Backend luôn trả về số nguyên VND (`DECIMAL(16,0)` ➔ `Long`/`BigInteger`). Frontend phụ trách toàn bộ việc format hiển thị tiền tệ tiếng Việt (`Intl.NumberFormat`). | **ĐÃ THỐNG NHẤT** |

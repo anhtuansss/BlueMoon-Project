@@ -16,6 +16,7 @@ import com.bluemoon.service.PaymentService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDateTime;
 
@@ -25,6 +26,7 @@ import java.time.LocalDateTime;
 @Service
 public class PaymentServiceImpl implements PaymentService {
 
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final PaymentRepository paymentRepository;
     private final FeeObligationRepository feeObligationRepository;
     private final PaymentRequestRepository paymentRequestRepository;
@@ -46,12 +48,11 @@ public class PaymentServiceImpl implements PaymentService {
         FeeObligation obligation = feeObligationRepository.findById(obligationId)
                 .orElseThrow(() -> new AppException("OBLIGATION_NOT_FOUND", "Không tìm thấy nghĩa vụ phí", HttpStatus.NOT_FOUND));
 
-        if (obligation.getStatus() == FeeObligation.ObligationStatus.PAID
-                || obligation.getPaymentStatus() == FeeObligation.PaymentStatus.PAID) {
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.PAID) {
             throw new AppException("OBLIGATION_ALREADY_PAID", "Nghĩa vụ phí này đã được thanh toán hoàn tất", HttpStatus.CONFLICT);
         }
 
-        if (obligation.getStatus() == FeeObligation.ObligationStatus.CANCELLED) {
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.CANCELLED) {
             throw new AppException("OBLIGATION_CANCELLED", "Nghĩa vụ phí đã bị hủy", HttpStatus.BAD_REQUEST);
         }
 
@@ -83,14 +84,11 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setPaymentSource(Payment.PaymentSource.MANUAL);
         payment.setPaidAt(paymentTime);
         payment.setRecordedByAccountId(recordedByAccountId != null ? recordedByAccountId : 1L);
-        payment.setNotes(request.getNotes());
 
         Payment savedPayment = paymentRepository.save(payment);
 
         // Cập nhật nghĩa vụ phí trong cùng transaction
-        obligation.setStatus(FeeObligation.ObligationStatus.PAID);
         obligation.setPaymentStatus(FeeObligation.PaymentStatus.PAID);
-        obligation.setPaidAt(paymentTime);
         feeObligationRepository.save(obligation);
 
         return mapToResponse(savedPayment);
@@ -110,15 +108,20 @@ public class PaymentServiceImpl implements PaymentService {
             return;
         }
 
+        // Bảng BankTransaction bắt buộc amount > 0
+        if (payload.getTransferAmount() == null || payload.getTransferAmount().signum() <= 0) {
+            throw new AppException("INVALID_PAYMENT_AMOUNT", "Số tiền giao dịch phải lớn hơn 0", HttpStatus.BAD_REQUEST);
+        }
+
         BankTransaction tx = new BankTransaction();
         tx.setExternalTransactionId(externalId);
         tx.setGateway(BankTransaction.Gateway.SEPAY);
         tx.setAccountNumber(payload.getAccountNumber() != null ? payload.getAccountNumber() : "UNKNOWN");
-        tx.setSubAccount(payload.getSubAccount());
         tx.setAmount(payload.getTransferAmount());
         tx.setDirection("in".equalsIgnoreCase(payload.getTransferType()) ? BankTransaction.Direction.IN : BankTransaction.Direction.OUT);
-        tx.setContent(payload.getContent() != null ? payload.getContent() : "");
-        tx.setReferenceCode(payload.getReferenceCode());
+        tx.setContent(truncateContent(payload.getContent()));
+        // Các trường không có cột riêng (subAccount, referenceCode, ...) nằm trong raw_payload
+        tx.setRawPayload(toJson(payload));
         tx.setProcessingStatus(BankTransaction.ProcessingStatus.RECEIVED);
         tx.setNotes("Nhận từ SePay Webhook");
 
@@ -139,12 +142,20 @@ public class PaymentServiceImpl implements PaymentService {
         tx.setAccountNumber(request.getAccountNumber() != null ? request.getAccountNumber() : "TEST_ACC");
         tx.setAmount(request.getAmount());
         tx.setDirection(BankTransaction.Direction.IN);
-        tx.setContent(request.getContent());
-        tx.setReferenceCode(request.getReferenceCode());
+        tx.setContent(truncateContent(request.getContent()));
+        tx.setRawPayload(toJson(request));
         tx.setProcessingStatus(BankTransaction.ProcessingStatus.RECEIVED);
         tx.setNotes("Giao dịch kiểm thử qua Mock Webhook");
 
         bankTransactionRepository.save(tx);
+    }
+
+    private static String truncateContent(String content) {
+        return content != null && content.length() > 255 ? content.substring(0, 255) : content;
+    }
+
+    private String toJson(Object payload) {
+        return jsonMapper.writeValueAsString(payload);
     }
 
     private PaymentResponse mapToResponse(Payment p) {
@@ -158,7 +169,6 @@ public class PaymentServiceImpl implements PaymentService {
         res.setPaymentSource(p.getPaymentSource() != null ? p.getPaymentSource().name() : null);
         res.setPaidAt(p.getPaidAt());
         res.setRecordedByAccountId(p.getRecordedByAccountId());
-        res.setNotes(p.getNotes());
         return res;
     }
 }
