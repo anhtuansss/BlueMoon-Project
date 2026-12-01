@@ -6,9 +6,11 @@ import apiClient from './apiClient';
 export const authService = {
   async login(username, password) {
     const data = await apiClient.post('/auth/login', { username, password });
-    if (data?.accessToken) {
-      localStorage.setItem('token', data.accessToken);
-      localStorage.setItem('user', JSON.stringify(data.user));
+    // Khớp LoginResponse của backend: { token, tokenType, accountId, username, role, fullName }
+    if (data?.token) {
+      const { accountId, username: name, role, fullName } = data;
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('user', JSON.stringify({ accountId, username: name, role, fullName }));
     }
     return data;
   },
