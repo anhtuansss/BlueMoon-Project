@@ -1,15 +1,30 @@
 package com.bluemoon.dto.fee;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public class FeeObligationDto {
+
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long id;
+
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long campaignId;
+
     private String campaignTitle;
+    private String feePeriod;
+    private LocalDate dueDate;
+
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long apartmentId;
+
     private String apartmentNumber;
+
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long feeTypeId;
+
     private String feeTypeName;
     private BigDecimal areaSnapshot;
     private BigDecimal unitPriceSnapshot;
@@ -28,6 +43,12 @@ public class FeeObligationDto {
 
     public String getCampaignTitle() { return campaignTitle; }
     public void setCampaignTitle(String campaignTitle) { this.campaignTitle = campaignTitle; }
+
+    public String getFeePeriod() { return feePeriod; }
+    public void setFeePeriod(String feePeriod) { this.feePeriod = feePeriod; }
+
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
 
     public Long getApartmentId() { return apartmentId; }
     public void setApartmentId(Long apartmentId) { this.apartmentId = apartmentId; }
@@ -49,7 +70,6 @@ public class FeeObligationDto {
 
     public BigDecimal getAmountDue() { return amountDue; }
     public void setAmountDue(BigDecimal amountDue) { this.amountDue = amountDue; }
-
 
     public String getPaymentStatus() { return paymentStatus; }
     public void setPaymentStatus(String paymentStatus) { this.paymentStatus = paymentStatus; }
