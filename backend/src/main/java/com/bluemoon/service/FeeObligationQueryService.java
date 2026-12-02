@@ -2,6 +2,7 @@ package com.bluemoon.service;
 
 import com.bluemoon.dto.fee.FeeObligationDto;
 import com.bluemoon.dto.fee.PayableObligationSnapshot;
+import com.bluemoon.dto.response.PageResponse;
 import com.bluemoon.security.UserPrincipal;
 
 import java.util.List;
@@ -14,6 +15,12 @@ public interface FeeObligationQueryService {
     PayableObligationSnapshot getPayableObligation(Long obligationId);
     FeeObligationDto getObligationById(UserPrincipal viewer, Long obligationId);
     List<FeeObligationDto> getObligationsForViewer(UserPrincipal viewer, Long campaignId, Long apartmentId);
+    PageResponse<FeeObligationDto> getObligationsPageForViewer(UserPrincipal viewer,
+                                                               Long campaignId,
+                                                               Long apartmentId,
+                                                               String paymentStatus,
+                                                               int page,
+                                                               int size);
     void markObligationAsPaid(Long obligationId, Long paymentId);
     void revertObligationPayment(Long obligationId);
 }

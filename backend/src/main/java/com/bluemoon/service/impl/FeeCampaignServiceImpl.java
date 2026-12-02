@@ -2,24 +2,32 @@ package com.bluemoon.service.impl;
 
 import com.bluemoon.dto.fee.*;
 import com.bluemoon.dto.response.BillableApartmentSnapshot;
+import com.bluemoon.dto.response.PageResponse;
+import com.bluemoon.dto.response.ResidentApartmentScope;
 import com.bluemoon.entity.CollectionCampaign;
 import com.bluemoon.entity.FeeObligation;
 import com.bluemoon.entity.FeeType;
+import com.bluemoon.entity.Payment;
 import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.CollectionCampaignRepository;
 import com.bluemoon.repository.FeeObligationRepository;
 import com.bluemoon.repository.FeeTypeRepository;
+import com.bluemoon.repository.PaymentRepository;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ApartmentQueryService;
 import com.bluemoon.service.FeeCampaignService;
 import com.bluemoon.service.FeeObligationQueryService;
 import com.bluemoon.service.FeeTypeService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +42,8 @@ import java.util.stream.Collectors;
 @Service
 public class FeeCampaignServiceImpl implements FeeCampaignService {
 
-    private static final int MAX_PREVIEW_PAGE_SIZE = 100;
+    private static final Logger log = LoggerFactory.getLogger(FeeCampaignServiceImpl.class);
+    private static final int MAX_PAGE_SIZE = 100;
     private static final BigDecimal MAX_UNIT_PRICE = new BigDecimal("999999999999.99");
 
     private final FeeTypeRepository feeTypeRepository;
@@ -43,19 +52,22 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
     private final FeeObligationRepository feeObligationRepository;
     private final FeeObligationQueryService feeObligationQueryService;
     private final ApartmentQueryService apartmentQueryService;
+    private final PaymentRepository paymentRepository;
 
     public FeeCampaignServiceImpl(FeeTypeRepository feeTypeRepository,
                                   FeeTypeService feeTypeService,
                                   CollectionCampaignRepository collectionCampaignRepository,
                                   FeeObligationRepository feeObligationRepository,
                                   FeeObligationQueryService feeObligationQueryService,
-                                  ApartmentQueryService apartmentQueryService) {
+                                  ApartmentQueryService apartmentQueryService,
+                                  PaymentRepository paymentRepository) {
         this.feeTypeRepository = feeTypeRepository;
         this.feeTypeService = feeTypeService;
         this.collectionCampaignRepository = collectionCampaignRepository;
         this.feeObligationRepository = feeObligationRepository;
         this.feeObligationQueryService = feeObligationQueryService;
         this.apartmentQueryService = apartmentQueryService;
+        this.paymentRepository = paymentRepository;
     }
 
     @Override
@@ -71,7 +83,7 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
                                                       int page,
                                                       int size) {
         int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), MAX_PREVIEW_PAGE_SIZE);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
 
         FeeType feeType = findActiveFeeTypeOrThrow(request.getFeeTypeId());
         validateCampaignDates(request.getCollectionStartDate(), request.getDueDate());
@@ -84,7 +96,6 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
 
         for (BillableApartmentSnapshot apt : targetApartments) {
             BigDecimal areaSnapshot = validateAndNormalizeArea(apt);
-            // Công thức chuẩn: amountDue = ROUND(areaSnapshot * appliedUnitPrice, 0) VND
             BigDecimal amountDue = areaSnapshot.multiply(unitPrice).setScale(0, RoundingMode.HALF_UP);
             totalAmount = totalAmount.add(amountDue);
 
@@ -117,16 +128,24 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public FeeCampaignResponse createCampaign(CreateFeeCampaignRequest request, Long currentAccountId) {
+    public FeeCampaignResponse createCampaign(CreateFeeCampaignRequest request, UserPrincipal viewer) {
         FeeType feeType = findActiveFeeTypeOrThrow(request.getFeeTypeId());
         validateCampaignDates(request.getCollectionStartDate(), request.getDueDate());
 
+        // Chặn trùng feeType + feePeriod (áp dụng cả với campaign đã CANCELLED theo uq_campaign_fee_type_period)
         if (collectionCampaignRepository.existsByFeeTypeIdAndCyclePeriod(feeType.getId(), request.getFeePeriod())) {
-            throw new AppException("DUPLICATE_FEE_CAMPAIGN", "Đợt thu cho loại phí và kỳ này đã tồn tại", HttpStatus.CONFLICT);
+            throw new AppException("DUPLICATE_FEE_CAMPAIGN",
+                    "Đợt thu cho loại phí và kỳ này đã tồn tại", HttpStatus.CONFLICT);
         }
 
-        BigDecimal unitPrice = resolveAppliedUnitPrice(request.getCustomUnitPrice(), feeType, null);
+        BigDecimal unitPrice = resolveAppliedUnitPrice(request.getCustomUnitPrice(), feeType, viewer);
         List<BillableApartmentSnapshot> targetApartments = resolveTargetApartments(request.getTarget());
+        if (targetApartments.isEmpty()) {
+            throw new AppException("NO_ACTIVE_APARTMENTS",
+                    "Không có căn hộ đang hoạt động nào để tạo khoản thu", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        Long creatorId = (viewer != null && viewer.getAccountId() != null) ? viewer.getAccountId() : 1L;
 
         CollectionCampaign campaign = new CollectionCampaign();
         campaign.setFeeTypeId(feeType.getId());
@@ -137,9 +156,15 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         campaign.setDueDate(request.getDueDate());
         campaign.setStatus(CollectionCampaign.CampaignStatus.ACTIVE);
         campaign.setNotes(request.getDescription());
-        campaign.setCreatedByAccountId(currentAccountId != null ? currentAccountId : 1L);
+        campaign.setCreatedByAccountId(creatorId);
 
-        CollectionCampaign savedCampaign = collectionCampaignRepository.save(campaign);
+        CollectionCampaign savedCampaign;
+        try {
+            savedCampaign = collectionCampaignRepository.saveAndFlush(campaign);
+        } catch (DataIntegrityViolationException ex) {
+            throw new AppException("DUPLICATE_FEE_CAMPAIGN",
+                    "Đợt thu cho loại phí và kỳ này đã tồn tại", HttpStatus.CONFLICT);
+        }
 
         BigDecimal totalAmount = BigDecimal.ZERO;
         List<FeeObligation> obligations = new ArrayList<>(targetApartments.size());
@@ -160,66 +185,141 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
             obligations.add(obligation);
         }
 
-        feeObligationRepository.saveAll(obligations);
+        feeObligationRepository.saveAllAndFlush(obligations);
 
-        FeeCampaignResponse response = new FeeCampaignResponse();
-        response.setId(savedCampaign.getId());
-        response.setFeeTypeId(savedCampaign.getFeeTypeId());
-        response.setFeeTypeName(feeType.getName());
-        response.setTitle(savedCampaign.getTitle());
-        response.setCyclePeriod(savedCampaign.getCyclePeriod());
-        response.setAppliedUnitPrice(savedCampaign.getAppliedUnitPrice());
-        response.setStartDate(savedCampaign.getStartDate());
-        response.setDueDate(savedCampaign.getDueDate());
-        response.setStatus(savedCampaign.getStatus().name());
-        response.setTotalApartments(obligations.size());
-        response.setTotalAmount(totalAmount);
-        response.setCreatedAt(savedCampaign.getCreatedAt());
+        log.info("Đã tạo đợt thu phí campaignId={} ('{}', kỳ {}) với {} nghĩa vụ phí, tổng phải thu {} VND",
+                savedCampaign.getId(), savedCampaign.getTitle(), savedCampaign.getCyclePeriod(),
+                obligations.size(), totalAmount);
 
-        return response;
+        return buildCampaignResponse(savedCampaign, feeType, obligations);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<FeeCampaignResponse> getCampaigns() {
-        List<CollectionCampaign> campaigns = collectionCampaignRepository.findAllByOrderByCyclePeriodDescIdDesc();
-        if (campaigns.isEmpty()) {
-            return List.of();
+        return getCampaignsListInternal(null, null, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<FeeCampaignResponse> getCampaignsForViewer(UserPrincipal viewer,
+                                                                   Long feeTypeId,
+                                                                   String feePeriod,
+                                                                   String status,
+                                                                   int page,
+                                                                   int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+
+        CollectionCampaign.CampaignStatus statusEnum = parseCampaignStatusFilter(status);
+        List<FeeCampaignResponse> filtered = getCampaignsListInternal(viewer, feeTypeId, feePeriod, statusEnum);
+
+        int totalCount = filtered.size();
+        int totalPages = totalCount == 0 ? 0 : (int) Math.ceil((double) totalCount / safeSize);
+        int fromIndex = Math.min(safePage * safeSize, totalCount);
+        int toIndex = Math.min(fromIndex + safeSize, totalCount);
+        List<FeeCampaignResponse> slice = List.copyOf(filtered.subList(fromIndex, toIndex));
+
+        return new PageResponse<>(slice, safePage, safeSize, totalCount, totalPages);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FeeCampaignResponse getCampaignById(UserPrincipal viewer, Long campaignId) {
+        CollectionCampaign campaign = findCampaignOrThrow(campaignId);
+
+        if (viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole())) {
+            ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
+            Long residentAptId = scope.getApartmentId();
+            if (residentAptId == null
+                    || feeObligationRepository.findByCampaignIdAndApartmentId(campaignId, residentAptId).isEmpty()) {
+                throw new AppException("RESIDENT_APARTMENT_SCOPE_FORBIDDEN",
+                        "Cư dân chỉ được xem đợt thu áp dụng cho căn hộ hiện tại của mình", HttpStatus.FORBIDDEN);
+            }
         }
 
-        Set<Long> feeTypeIds = campaigns.stream().map(CollectionCampaign::getFeeTypeId).collect(Collectors.toSet());
-        Map<Long, FeeType> feeTypeMap = feeTypeRepository.findAllById(feeTypeIds).stream()
-                .collect(Collectors.toMap(FeeType::getId, Function.identity()));
+        FeeType feeType = feeTypeRepository.findById(campaign.getFeeTypeId()).orElse(null);
+        List<FeeObligation> obligations = feeObligationRepository.findByCampaignId(campaign.getId());
+        return buildCampaignResponse(campaign, feeType, obligations);
+    }
 
-        Set<Long> campaignIds = campaigns.stream().map(CollectionCampaign::getId).collect(Collectors.toSet());
-        Map<Long, List<FeeObligation>> obligationsByCampaign = feeObligationRepository.findByCampaignIdIn(campaignIds).stream()
-                .collect(Collectors.groupingBy(FeeObligation::getCampaignId));
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public FeeCampaignResponse updateCampaign(Long campaignId, UpdateFeeCampaignRequest request) {
+        if (request == null) {
+            throw new AppException("VALIDATION_FAILED", "Dữ liệu cập nhật không được để trống", HttpStatus.BAD_REQUEST);
+        }
+        if (request.hasImmutableFieldAttempt()) {
+            throw new AppException("IMMUTABLE_FIELD_UPDATE_FORBIDDEN",
+                    "Không được phép sửa loại phí, kỳ thu, đơn giá, đối tượng áp dụng hoặc số tiền đã chốt",
+                    HttpStatus.BAD_REQUEST);
+        }
 
-        return campaigns.stream()
-                .map(camp -> {
-                    FeeCampaignResponse res = new FeeCampaignResponse();
-                    res.setId(camp.getId());
-                    res.setFeeTypeId(camp.getFeeTypeId());
-                    FeeType feeType = feeTypeMap.get(camp.getFeeTypeId());
-                    if (feeType != null) {
-                        res.setFeeTypeName(feeType.getName());
-                    }
-                    res.setTitle(camp.getTitle());
-                    res.setCyclePeriod(camp.getCyclePeriod());
-                    res.setAppliedUnitPrice(camp.getAppliedUnitPrice());
-                    res.setStartDate(camp.getStartDate());
-                    res.setDueDate(camp.getDueDate());
-                    res.setStatus(camp.getStatus().name());
-                    res.setCreatedAt(camp.getCreatedAt());
+        CollectionCampaign campaign = findCampaignOrThrow(campaignId);
+        if (campaign.getStatus() == CollectionCampaign.CampaignStatus.CANCELLED
+                || campaign.getStatus() == CollectionCampaign.CampaignStatus.CLOSED) {
+            throw new AppException("INVALID_CAMPAIGN_STATE",
+                    "Không thể chỉnh sửa đợt thu đã đóng hoặc đã hủy", HttpStatus.CONFLICT);
+        }
 
-                    List<FeeObligation> obligations = obligationsByCampaign.getOrDefault(camp.getId(), List.of());
-                    res.setTotalApartments(obligations.size());
-                    res.setTotalAmount(obligations.stream()
-                            .map(FeeObligation::getAmountDue)
-                            .reduce(BigDecimal.ZERO, BigDecimal::add));
-                    return res;
-                })
-                .toList();
+        if (request.getCampaignName() != null) {
+            String trimmedName = request.getCampaignName().trim();
+            if (trimmedName.isEmpty()) {
+                throw new AppException("VALIDATION_FAILED", "campaignName không được để trống", HttpStatus.BAD_REQUEST);
+            }
+            campaign.setTitle(trimmedName);
+        }
+
+        if (request.getDueDate() != null) {
+            validateCampaignDates(campaign.getStartDate(), request.getDueDate());
+            campaign.setDueDate(request.getDueDate());
+        }
+
+        if (request.getDescription() != null) {
+            campaign.setNotes(request.getDescription());
+        }
+
+        CollectionCampaign saved = collectionCampaignRepository.save(campaign);
+        FeeType feeType = feeTypeRepository.findById(saved.getFeeTypeId()).orElse(null);
+        List<FeeObligation> obligations = feeObligationRepository.findByCampaignId(saved.getId());
+        return buildCampaignResponse(saved, feeType, obligations);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public FeeCampaignResponse cancelCampaign(Long campaignId, Long currentAccountId) {
+        CollectionCampaign campaign = findCampaignOrThrow(campaignId);
+        if (campaign.getStatus() == CollectionCampaign.CampaignStatus.CANCELLED) {
+            throw new AppException("CAMPAIGN_ALREADY_CANCELLED",
+                    "Đợt thu phí này đã ở trạng thái hủy", HttpStatus.CONFLICT);
+        }
+
+        List<FeeObligation> obligations = feeObligationRepository.findByCampaignId(campaignId);
+        for (FeeObligation obligation : obligations) {
+            if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.PAID
+                    || paymentRepository.findFirstByObligationIdAndPaymentStatus(
+                            obligation.getId(), Payment.PaymentStatus.CONFIRMED).isPresent()) {
+                throw new AppException("CAMPAIGN_HAS_CONFIRMED_PAYMENT",
+                        "Không thể hủy đợt thu đã có giao dịch thanh toán CONFIRMED còn hiệu lực; phải đảo thanh toán trước",
+                        HttpStatus.CONFLICT);
+            }
+        }
+
+        campaign.setStatus(CollectionCampaign.CampaignStatus.CANCELLED);
+        CollectionCampaign savedCampaign = collectionCampaignRepository.save(campaign);
+
+        for (FeeObligation obligation : obligations) {
+            obligation.setPaymentStatus(FeeObligation.PaymentStatus.CANCELLED);
+        }
+        if (!obligations.isEmpty()) {
+            feeObligationRepository.saveAll(obligations);
+        }
+
+        log.info("BQT (accountId={}) đã hủy đợt thu campaignId={} và {} nghĩa vụ phí liên quan",
+                currentAccountId, campaignId, obligations.size());
+
+        FeeType feeType = feeTypeRepository.findById(savedCampaign.getFeeTypeId()).orElse(null);
+        return buildCampaignResponse(savedCampaign, feeType, obligations);
     }
 
     @Override
@@ -228,7 +328,104 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         return feeObligationQueryService.getObligationsForViewer(null, campaignId, apartmentId);
     }
 
-    private void validateCampaignDates(java.time.LocalDate startDate, java.time.LocalDate dueDate) {
+    private List<FeeCampaignResponse> getCampaignsListInternal(UserPrincipal viewer,
+                                                               Long feeTypeId,
+                                                               String feePeriod,
+                                                               CollectionCampaign.CampaignStatus statusEnum) {
+        List<CollectionCampaign> campaigns;
+        if (viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole())) {
+            ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
+            Long residentAptId = scope.getApartmentId();
+            if (residentAptId == null) {
+                return List.of();
+            }
+            Set<Long> residentCampaignIds = feeObligationRepository.findByApartmentId(residentAptId).stream()
+                    .map(FeeObligation::getCampaignId)
+                    .collect(Collectors.toSet());
+            if (residentCampaignIds.isEmpty()) {
+                return List.of();
+            }
+            campaigns = collectionCampaignRepository.findByIdInOrderByCyclePeriodDescIdDesc(residentCampaignIds);
+        } else {
+            campaigns = collectionCampaignRepository.findAllByOrderByCyclePeriodDescIdDesc();
+        }
+
+        if (campaigns.isEmpty()) {
+            return List.of();
+        }
+
+        List<CollectionCampaign> matched = campaigns.stream()
+                .filter(c -> feeTypeId == null || feeTypeId.equals(c.getFeeTypeId()))
+                .filter(c -> feePeriod == null || feePeriod.isBlank() || feePeriod.trim().equals(c.getCyclePeriod()))
+                .filter(c -> statusEnum == null || statusEnum == c.getStatus())
+                .toList();
+
+        if (matched.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> feeTypeIds = matched.stream().map(CollectionCampaign::getFeeTypeId).collect(Collectors.toSet());
+        Map<Long, FeeType> feeTypeMap = feeTypeRepository.findAllById(feeTypeIds).stream()
+                .collect(Collectors.toMap(FeeType::getId, Function.identity()));
+
+        Set<Long> campaignIds = matched.stream().map(CollectionCampaign::getId).collect(Collectors.toSet());
+        Map<Long, List<FeeObligation>> obligationsByCampaign = feeObligationRepository.findByCampaignIdIn(campaignIds).stream()
+                .collect(Collectors.groupingBy(FeeObligation::getCampaignId));
+
+        return matched.stream()
+                .map(camp -> buildCampaignResponse(
+                        camp,
+                        feeTypeMap.get(camp.getFeeTypeId()),
+                        obligationsByCampaign.getOrDefault(camp.getId(), List.of())
+                ))
+                .toList();
+    }
+
+    private FeeCampaignResponse buildCampaignResponse(CollectionCampaign camp,
+                                                      FeeType feeType,
+                                                      List<FeeObligation> obligations) {
+        FeeCampaignResponse res = new FeeCampaignResponse();
+        res.setId(camp.getId());
+        res.setFeeTypeId(camp.getFeeTypeId());
+        if (feeType != null) {
+            res.setFeeTypeName(feeType.getName());
+        }
+        res.setTitle(camp.getTitle());
+        res.setCyclePeriod(camp.getCyclePeriod());
+        res.setAppliedUnitPrice(camp.getAppliedUnitPrice());
+        res.setStartDate(camp.getStartDate());
+        res.setDueDate(camp.getDueDate());
+        res.setDescription(camp.getNotes());
+        res.setStatus(camp.getStatus() != null ? camp.getStatus().name() : null);
+        res.setCreatedByAccountId(camp.getCreatedByAccountId());
+        res.setCreatedAt(camp.getCreatedAt());
+
+        res.setTotalApartments(obligations.size());
+        res.setTotalAmount(obligations.stream()
+                .map(FeeObligation::getAmountDue)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        return res;
+    }
+
+    private CollectionCampaign findCampaignOrThrow(Long campaignId) {
+        return collectionCampaignRepository.findById(campaignId)
+                .orElseThrow(() -> new AppException("CAMPAIGN_NOT_FOUND", "Không tìm thấy đợt thu phí", HttpStatus.NOT_FOUND));
+    }
+
+    private CollectionCampaign.CampaignStatus parseCampaignStatusFilter(String status) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        try {
+            return CollectionCampaign.CampaignStatus.valueOf(status.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new AppException("INVALID_CAMPAIGN_STATUS",
+                    "Trạng thái đợt thu không hợp lệ (chỉ hỗ trợ DRAFT, ACTIVE, CLOSED, CANCELLED)",
+                    HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private void validateCampaignDates(LocalDate startDate, LocalDate dueDate) {
         if (startDate == null || dueDate == null || dueDate.isBefore(startDate)) {
             throw new AppException("INVALID_DUE_DATE", "Hạn nộp không được trước ngày bắt đầu thu", HttpStatus.BAD_REQUEST);
         }
@@ -273,7 +470,6 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
             throw new AppException("INVALID_UNIT_PRICE", "Đơn giá vượt quá giới hạn tối đa cho phép", HttpStatus.BAD_REQUEST);
         }
 
-        // Chỉ BQT được phép áp dụng đơn giá khác với đơn giá mặc định đã cấu hình
         if (normalizedCustom.compareTo(defaultPrice) != 0
                 && viewer != null
                 && !"BQT".equalsIgnoreCase(viewer.getRole())) {
