@@ -9,6 +9,7 @@ import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.CollectionCampaignRepository;
 import com.bluemoon.repository.FeeObligationRepository;
 import com.bluemoon.repository.FeeTypeRepository;
+import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ApartmentQueryService;
 import com.bluemoon.service.FeeCampaignService;
 import com.bluemoon.service.FeeObligationQueryService;
@@ -32,6 +33,9 @@ import java.util.stream.Collectors;
  */
 @Service
 public class FeeCampaignServiceImpl implements FeeCampaignService {
+
+    private static final int MAX_PREVIEW_PAGE_SIZE = 100;
+    private static final BigDecimal MAX_UNIT_PRICE = new BigDecimal("999999999999.99");
 
     private final FeeTypeRepository feeTypeRepository;
     private final FeeTypeService feeTypeService;
@@ -62,47 +66,66 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
 
     @Override
     @Transactional(readOnly = true)
-    public FeeCampaignPreviewResponse previewCampaign(FeeCampaignPreviewRequest request) {
-        FeeType feeType = findActiveFeeTypeOrThrow(request.getFeeTypeId());
-        if (request.getDueDate().isBefore(request.getCollectionStartDate())) {
-            throw new AppException("INVALID_DUE_DATE", "Hạn nộp không được trước ngày bắt đầu thu", HttpStatus.BAD_REQUEST);
-        }
+    public FeeCampaignPreviewResponse previewCampaign(FeeCampaignPreviewRequest request,
+                                                      UserPrincipal viewer,
+                                                      int page,
+                                                      int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PREVIEW_PAGE_SIZE);
 
-        BigDecimal unitPrice = resolveAppliedUnitPrice(request.getCustomUnitPrice(), feeType);
+        FeeType feeType = findActiveFeeTypeOrThrow(request.getFeeTypeId());
+        validateCampaignDates(request.getCollectionStartDate(), request.getDueDate());
+
+        BigDecimal unitPrice = resolveAppliedUnitPrice(request.getCustomUnitPrice(), feeType, viewer);
         List<BillableApartmentSnapshot> targetApartments = resolveTargetApartments(request.getTarget());
-        List<FeeObligationPreviewItemDto> items = new ArrayList<>(targetApartments.size());
+
+        List<FeeObligationPreviewItemDto> allItems = new ArrayList<>(targetApartments.size());
         BigDecimal totalAmount = BigDecimal.ZERO;
 
         for (BillableApartmentSnapshot apt : targetApartments) {
-            BigDecimal area = apt.getArea() != null ? apt.getArea() : BigDecimal.ZERO;
-            BigDecimal amountDue = area.multiply(unitPrice).setScale(0, RoundingMode.HALF_UP);
+            BigDecimal areaSnapshot = validateAndNormalizeArea(apt);
+            // Công thức chuẩn: amountDue = ROUND(areaSnapshot * appliedUnitPrice, 0) VND
+            BigDecimal amountDue = areaSnapshot.multiply(unitPrice).setScale(0, RoundingMode.HALF_UP);
             totalAmount = totalAmount.add(amountDue);
 
-            items.add(new FeeObligationPreviewItemDto(
+            allItems.add(new FeeObligationPreviewItemDto(
                     Long.parseLong(apt.getApartmentId()),
                     apt.getApartmentNumber(),
-                    area,
+                    areaSnapshot,
                     unitPrice,
                     amountDue
             ));
         }
 
-        return new FeeCampaignPreviewResponse(unitPrice, items.size(), totalAmount, items);
+        int totalCount = allItems.size();
+        int totalPages = totalCount == 0 ? 0 : (int) Math.ceil((double) totalCount / safeSize);
+        int fromIndex = Math.min(safePage * safeSize, totalCount);
+        int toIndex = Math.min(fromIndex + safeSize, totalCount);
+        List<FeeObligationPreviewItemDto> pagedItems = List.copyOf(allItems.subList(fromIndex, toIndex));
+
+        return new FeeCampaignPreviewResponse(
+                unitPrice,
+                totalCount,
+                totalAmount,
+                pagedItems,
+                safePage,
+                safeSize,
+                totalCount,
+                totalPages
+        );
     }
 
     @Override
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public FeeCampaignResponse createCampaign(CreateFeeCampaignRequest request, Long currentAccountId) {
         FeeType feeType = findActiveFeeTypeOrThrow(request.getFeeTypeId());
-        if (request.getDueDate().isBefore(request.getCollectionStartDate())) {
-            throw new AppException("INVALID_DUE_DATE", "Hạn nộp không được trước ngày bắt đầu thu", HttpStatus.BAD_REQUEST);
-        }
+        validateCampaignDates(request.getCollectionStartDate(), request.getDueDate());
 
         if (collectionCampaignRepository.existsByFeeTypeIdAndCyclePeriod(feeType.getId(), request.getFeePeriod())) {
             throw new AppException("DUPLICATE_FEE_CAMPAIGN", "Đợt thu cho loại phí và kỳ này đã tồn tại", HttpStatus.CONFLICT);
         }
 
-        BigDecimal unitPrice = resolveAppliedUnitPrice(request.getCustomUnitPrice(), feeType);
+        BigDecimal unitPrice = resolveAppliedUnitPrice(request.getCustomUnitPrice(), feeType, null);
         List<BillableApartmentSnapshot> targetApartments = resolveTargetApartments(request.getTarget());
 
         CollectionCampaign campaign = new CollectionCampaign();
@@ -122,14 +145,14 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         List<FeeObligation> obligations = new ArrayList<>(targetApartments.size());
 
         for (BillableApartmentSnapshot apt : targetApartments) {
-            BigDecimal area = apt.getArea() != null ? apt.getArea() : BigDecimal.ZERO;
-            BigDecimal amountDue = area.multiply(unitPrice).setScale(0, RoundingMode.HALF_UP);
+            BigDecimal areaSnapshot = validateAndNormalizeArea(apt);
+            BigDecimal amountDue = areaSnapshot.multiply(unitPrice).setScale(0, RoundingMode.HALF_UP);
             totalAmount = totalAmount.add(amountDue);
 
             FeeObligation obligation = new FeeObligation();
             obligation.setCampaignId(savedCampaign.getId());
             obligation.setApartmentId(Long.parseLong(apt.getApartmentId()));
-            obligation.setAreaSnapshot(area);
+            obligation.setAreaSnapshot(areaSnapshot);
             obligation.setUnitPriceSnapshot(unitPrice);
             obligation.setAmountDue(amountDue);
             obligation.setPaymentStatus(FeeObligation.PaymentStatus.UNPAID);
@@ -205,6 +228,22 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         return feeObligationQueryService.getObligationsForViewer(null, campaignId, apartmentId);
     }
 
+    private void validateCampaignDates(java.time.LocalDate startDate, java.time.LocalDate dueDate) {
+        if (startDate == null || dueDate == null || dueDate.isBefore(startDate)) {
+            throw new AppException("INVALID_DUE_DATE", "Hạn nộp không được trước ngày bắt đầu thu", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private BigDecimal validateAndNormalizeArea(BillableApartmentSnapshot apt) {
+        BigDecimal area = apt.getArea();
+        if (area == null || area.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new AppException("INVALID_APARTMENT_AREA",
+                    "Diện tích căn hộ " + apt.getApartmentNumber() + " không hợp lệ",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        return area.setScale(2, RoundingMode.HALF_UP);
+    }
+
     private FeeType findActiveFeeTypeOrThrow(Long feeTypeId) {
         FeeType feeType = feeTypeRepository.findById(feeTypeId)
                 .orElseThrow(() -> new AppException("FEE_TYPE_NOT_FOUND", "Không tìm thấy loại khoản thu", HttpStatus.NOT_FOUND));
@@ -214,23 +253,49 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         return feeType;
     }
 
-    private BigDecimal resolveAppliedUnitPrice(BigDecimal customUnitPrice, FeeType feeType) {
-        BigDecimal unitPrice = customUnitPrice != null ? customUnitPrice : feeType.getDefaultUnitPrice();
-        if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
-            throw new AppException("INVALID_UNIT_PRICE", "Đơn giá thu phí không hợp lệ", HttpStatus.BAD_REQUEST);
+    private BigDecimal resolveAppliedUnitPrice(BigDecimal customUnitPrice, FeeType feeType, UserPrincipal viewer) {
+        BigDecimal defaultPrice = feeType.getDefaultUnitPrice() != null
+                ? feeType.getDefaultUnitPrice().setScale(2, RoundingMode.HALF_UP)
+                : null;
+        if (defaultPrice == null || defaultPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new AppException("INVALID_UNIT_PRICE", "Loại phí chưa có đơn giá mặc định hợp lệ", HttpStatus.UNPROCESSABLE_ENTITY);
         }
-        return unitPrice.setScale(2, RoundingMode.HALF_UP);
+
+        if (customUnitPrice == null) {
+            return defaultPrice;
+        }
+        if (customUnitPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new AppException("INVALID_UNIT_PRICE", "Đơn giá thu phí không được nhỏ hơn 0", HttpStatus.BAD_REQUEST);
+        }
+
+        BigDecimal normalizedCustom = customUnitPrice.setScale(2, RoundingMode.HALF_UP);
+        if (normalizedCustom.compareTo(MAX_UNIT_PRICE) > 0) {
+            throw new AppException("INVALID_UNIT_PRICE", "Đơn giá vượt quá giới hạn tối đa cho phép", HttpStatus.BAD_REQUEST);
+        }
+
+        // Chỉ BQT được phép áp dụng đơn giá khác với đơn giá mặc định đã cấu hình
+        if (normalizedCustom.compareTo(defaultPrice) != 0
+                && viewer != null
+                && !"BQT".equalsIgnoreCase(viewer.getRole())) {
+            throw new AppException("FORBIDDEN", "Chỉ Ban quản trị (BQT) mới có quyền thay đổi đơn giá tính phí", HttpStatus.FORBIDDEN);
+        }
+
+        return normalizedCustom;
     }
 
     private List<BillableApartmentSnapshot> resolveTargetApartments(CampaignTargetDto target) {
-        if (target == null || target.getMode() == null || "ALL_ACTIVE".equalsIgnoreCase(target.getMode())) {
+        if (target == null || target.getMode() == null || target.getMode().isBlank()) {
             return apartmentQueryService.findAllActiveApartments();
         }
-        if ("ONE_APARTMENT".equalsIgnoreCase(target.getMode())) {
-            if (target.getApartmentId() == null) {
+        String mode = target.getMode().trim();
+        if ("ALL_ACTIVE".equalsIgnoreCase(mode)) {
+            return apartmentQueryService.findAllActiveApartments();
+        }
+        if ("ONE_APARTMENT".equalsIgnoreCase(mode)) {
+            if (target.getApartmentId() == null || target.getApartmentId().isBlank()) {
                 throw new AppException("VALIDATION_FAILED", "Phải chỉ định apartmentId khi chọn chế độ ONE_APARTMENT", HttpStatus.BAD_REQUEST);
             }
-            BillableApartmentSnapshot single = apartmentQueryService.getActiveApartment(String.valueOf(target.getApartmentId()));
+            BillableApartmentSnapshot single = apartmentQueryService.getActiveApartment(target.getApartmentId().trim());
             return List.of(single);
         }
         throw new AppException("INVALID_TARGET_MODE", "Chế độ target chỉ hỗ trợ ALL_ACTIVE hoặc ONE_APARTMENT", HttpStatus.BAD_REQUEST);

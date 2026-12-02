@@ -33,9 +33,12 @@ public class FeeCampaignController {
     @PostMapping("/fee-campaigns/preview")
     @PreAuthorize("hasAnyRole('BQT', 'NV')")
     public ResponseEntity<ApiResponse<FeeCampaignPreviewResponse>> previewFeeCampaign(
-            @Valid @RequestBody FeeCampaignPreviewRequest request
+            @Valid @RequestBody FeeCampaignPreviewRequest request,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            @AuthenticationPrincipal UserPrincipal viewer
     ) {
-        FeeCampaignPreviewResponse preview = feeCampaignService.previewCampaign(request);
+        FeeCampaignPreviewResponse preview = feeCampaignService.previewCampaign(request, viewer, page, size);
         return ResponseEntity.ok(ApiResponse.success(preview));
     }
 

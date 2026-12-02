@@ -1,15 +1,20 @@
 package com.bluemoon.dto.fee;
 
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
 public class FeeCampaignPreviewRequest {
 
     @NotNull(message = "feeTypeId không được để trống")
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long feeTypeId;
 
     @NotBlank(message = "campaignName không được để trống")
@@ -26,8 +31,12 @@ public class FeeCampaignPreviewRequest {
     @NotNull(message = "dueDate không được để trống")
     private LocalDate dueDate;
 
-    private BigDecimal customUnitPrice; // optional if overriding default_unit_price
+    @JsonAlias("appliedUnitPrice")
+    private BigDecimal customUnitPrice;
+
     private String description;
+
+    @Valid
     private CampaignTargetDto target;
 
     public FeeCampaignPreviewRequest() {}

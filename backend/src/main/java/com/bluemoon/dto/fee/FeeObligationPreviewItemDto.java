@@ -1,9 +1,13 @@
 package com.bluemoon.dto.fee;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 
 public class FeeObligationPreviewItemDto {
+
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long apartmentId;
+
     private String apartmentNumber;
     private BigDecimal areaSnapshot;
     private BigDecimal unitPriceSnapshot;
@@ -11,7 +15,11 @@ public class FeeObligationPreviewItemDto {
 
     public FeeObligationPreviewItemDto() {}
 
-    public FeeObligationPreviewItemDto(Long apartmentId, String apartmentNumber, BigDecimal areaSnapshot, BigDecimal unitPriceSnapshot, BigDecimal amountDue) {
+    public FeeObligationPreviewItemDto(Long apartmentId,
+                                       String apartmentNumber,
+                                       BigDecimal areaSnapshot,
+                                       BigDecimal unitPriceSnapshot,
+                                       BigDecimal amountDue) {
         this.apartmentId = apartmentId;
         this.apartmentNumber = apartmentNumber;
         this.areaSnapshot = areaSnapshot;

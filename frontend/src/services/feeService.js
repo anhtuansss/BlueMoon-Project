@@ -20,9 +20,13 @@ export const feeService = {
     return apiClient.patch(`/fee-types/${feeTypeId}/default-price`, { defaultUnitPrice });
   },
 
-  // Xem trước danh sách nghĩa vụ phí khi tạo đợt thu
-  async previewFeeCampaign(data) {
-    return apiClient.post('/fee-campaigns/preview', data);
+  // Xem trước danh sách nghĩa vụ phí khi tạo đợt thu (hỗ trợ phân trang page & size)
+  async previewFeeCampaign(data, params = {}) {
+    const query = new URLSearchParams();
+    if (params.page !== undefined) query.append('page', params.page);
+    if (params.size !== undefined) query.append('size', params.size);
+    const queryString = query.toString() ? `?${query.toString()}` : '';
+    return apiClient.post(`/fee-campaigns/preview${queryString}`, data);
   },
 
   // Tạo đợt thu phí và phát sinh nghĩa vụ phí theo căn hộ
