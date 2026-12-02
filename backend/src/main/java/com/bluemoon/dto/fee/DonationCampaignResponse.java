@@ -1,18 +1,25 @@
 package com.bluemoon.dto.fee;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public class DonationCampaignResponse {
+
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long id;
+
     private String campaignName;
     private String description;
     private LocalDate startDate;
     private LocalDate endDate;
     private BigDecimal targetAmount;
     private String status;
+
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long createdByAccountId;
+
     private LocalDateTime createdAt;
 
     public DonationCampaignResponse() {}

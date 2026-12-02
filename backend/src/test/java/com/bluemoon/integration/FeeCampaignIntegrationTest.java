@@ -84,4 +84,27 @@ class FeeCampaignIntegrationTest extends IntegrationTestSupport {
 
         expectError(get("/fee-obligations?apartmentId=" + other, resident), 403, "RESIDENT_APARTMENT_SCOPE_FORBIDDEN");
     }
+
+    @Test
+    void donationCampaignCreatesNoFeeObligations() {
+        apartment("A-101");
+        apartment("A-102");
+
+        Response created = expect(post("/donation-campaigns", staff, body(
+                "campaignName", "Quỹ khuyến học chung cư",
+                "description", "Đóng góp tự nguyện",
+                "startDate", "2026-12-01",
+                "endDate", "2026-12-31",
+                "targetAmount", 10000000
+        )), 201);
+        String donationId = created.read("$.data.id");
+        assertEquals("DRAFT", created.read("$.data.status"));
+
+        Response activated = expect(post("/donation-campaigns/" + donationId + "/activate", staff, body()), 200);
+        assertEquals("ACTIVE", activated.read("$.data.status"));
+
+        // Đảm bảo tuyệt đối không sinh dòng nào trong bảng công nợ FeeObligation
+        assertEquals(1, count("SELECT COUNT(*) FROM DonationCampaign WHERE status = 'ACTIVE'"));
+        assertEquals(0, count("SELECT COUNT(*) FROM FeeObligation"));
+    }
 }
