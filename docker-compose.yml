@@ -1,0 +1,26 @@
+# MySQL local dùng chung cho cả nhóm:  docker compose up -d
+# Lần đầu (volume trống) MySQL tự chạy schema rồi seed demo. Muốn dựng lại từ đầu: docker compose down -v
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: bluemoon-mysql
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?Chưa có .env, hãy sao chép .env.example thành .env}"
+      MYSQL_DATABASE: BlueMoonV1
+      TZ: UTC
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - bluemoon-mysql-data:/var/lib/mysql
+      - ./database/BlueMoonV1_schema_revised_3.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/seed/demo_seed.sql:/docker-entrypoint-initdb.d/02-demo-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  bluemoon-mysql-data:

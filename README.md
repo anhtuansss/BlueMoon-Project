@@ -118,7 +118,7 @@ Cài đặt các công cụ sau trước khi chạy dự án:
 | Node.js | 18+ (khuyến nghị Node 20+) |
 | npm | Đi kèm Node.js |
 | Java JDK | 17+ (khuyến nghị JDK 21) |
-| MySQL Server | 8.x |
+| Docker Desktop | Khuyến nghị: chạy MySQL cho cả nhóm bằng một lệnh (hoặc tự cài MySQL 8.x) |
 | Git | Phiên bản mới nhất |
 
 Kiểm tra môi trường:
@@ -143,9 +143,25 @@ Thay `<repository-url>` bằng URL repository Git của nhóm.
 
 **Bước 1: Cấu hình database**
 
-Đảm bảo MySQL Server đang chạy.
+**Cách A (khuyến nghị): MySQL bằng Docker, cả nhóm dùng chung một cấu hình.** Từ thư mục gốc repository:
 
-Tạo database `BlueMoonV1` và các bảng bằng script chuẩn (chạy từ thư mục gốc repository):
+```powershell
+copy .env.example .env
+```
+
+Mở `.env` và đổi `MYSQL_ROOT_PASSWORD` (và `MYSQL_PORT` nếu cổng 3306 đã bận). Rồi chạy:
+
+```powershell
+docker compose up -d
+```
+
+Lần đầu (volume còn trống) MySQL tự chạy `database/BlueMoonV1_schema_revised_3.sql` rồi nạp dữ liệu demo
+`database/seed/demo_seed.sql`. Muốn xóa sạch và dựng lại từ đầu: `docker compose down -v` rồi `docker compose up -d`.
+
+Tài khoản demo (mật khẩu chung `bluemoon26`, trùng bộ seed của F01, chỉ để chạy thử ở máy local): `bqt.nguyenvan` (BQT), `nv.tranbinh` (NV), `resident.lehoa` và `resident.phamminh` (RESIDENT).
+Căn hộ demo A-101, A-102, A-201. Loại phí do backend tự tạo khi khởi động.
+
+**Cách B: tự cài MySQL.** Tạo database và bảng bằng script chuẩn (script này không có dữ liệu demo):
 
 ```bash
 mysql -u root -p < database/BlueMoonV1_schema_revised_3.sql
@@ -167,9 +183,11 @@ Backend sử dụng các biến môi trường sau:
 | `DB_PASSWORD` | Trống | Mật khẩu MySQL |
 | `JPA_DDL_AUTO` | `none` | Giữ `none` hoặc `validate`, schema do script SQL quản lý |
 
-Có thể tham khảo `backend/.env.example`.
+Sao chép `backend/.env.example` thành `backend/.env` và điền giá trị (khớp với `.env` ở thư mục gốc nếu dùng Docker).
+Chạy backend từ thư mục `backend` thì file `backend/.env` được đọc tự động; biến môi trường của hệ điều hành/IDE vẫn được ưu tiên hơn.
+Các biến `SEPAY_*` xem mục 4.5.
 
-Lưu ý: Spring Boot cần nhận được các biến môi trường thông qua hệ điều hành, IDE hoặc cấu hình chạy. Không mặc định rằng file `.env` sẽ tự động được Spring Boot đọc.
+**JWT:** backend có sẵn một secret mặc định chỉ để chạy local. Khi triển khai thật bắt buộc đặt `APP_JWT_SECRET` riêng (tối thiểu 32 ký tự, không commit).
 
 Không commit thông tin đăng nhập database hoặc credentials lên Git.
 
@@ -228,6 +246,26 @@ Frontend mặc định chạy tại:
 `http://localhost:5173`
 
 ---
+
+### 4.5. Demo thanh toán giả lập (SePay Mock Mode)
+
+Không cần tài khoản ngân hàng, API key SePay hay webhook thật. Trong `backend/.env` đặt `SEPAY_MOCK_ENABLED=true`, chạy lại backend, đăng nhập `nv` hoặc `bqt`:
+
+1. Tạo đợt thu phí (trang Phí & Đợt thu) để sinh công nợ cho các căn hộ.
+2. Vào trang **Thu tiền**, bấm **Thanh toán QR & Test** ở một khoản phí. QR hiển thị nhãn **KHÔNG THANH TOÁN THẬT**, không có số tài khoản.
+3. Ở bảng bên phải, chọn kịch bản: gửi đúng (thành công), **sai số tiền** (INVALID), **sai nội dung** (UNMATCHED), **giao dịch trùng** (bị từ chối, không ghi nhận lần hai).
+4. Mọi kịch bản đi qua đúng logic đối soát thật: tạo/cập nhật `BankTransaction`, `PaymentRequest`, `Payment` và công nợ `FeeObligation`. BQT có thể **đảo phiếu thu** trong chi tiết phiếu, công nợ quay lại chưa nộp.
+
+An toàn: mock mặc định **tắt**; endpoint `/api/v1/integrations/sepay/mock-webhook` chỉ nhận BQT/NV đã đăng nhập; backend từ chối khởi động nếu bật mock cùng profile `prod`.
+Khi nhận webhook SePay thật, tắt mock và đặt `SEPAY_API_KEY`, `SEPAY_BANK_ACCOUNT_NUMBER`, `SEPAY_BANK_ACCOUNT_NAME` (không commit các giá trị này).
+
+Chạy test tích hợp (cần MySQL, tự dựng DB `bluemoon_it` riêng, không đụng DB demo):
+
+```powershell
+cd backend
+$env:BLUEMOON_IT_DB_PORT="3306"; $env:BLUEMOON_IT_DB_PASSWORD="<mật khẩu MYSQL_ROOT_PASSWORD>"
+.\mvnw.cmd test "-Dtest=*IntegrationTest"
+```
 
 ## 5. Các lệnh thường dùng
 
