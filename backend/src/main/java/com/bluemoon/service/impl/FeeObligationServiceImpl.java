@@ -3,6 +3,7 @@ package com.bluemoon.service.impl;
 import com.bluemoon.dto.fee.FeeObligationDto;
 import com.bluemoon.dto.fee.PayableObligationSnapshot;
 import com.bluemoon.dto.response.BillableApartmentSnapshot;
+import com.bluemoon.dto.response.PageResponse;
 import com.bluemoon.dto.response.ResidentApartmentScope;
 import com.bluemoon.entity.CollectionCampaign;
 import com.bluemoon.entity.FeeObligation;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +32,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeObligationPaymentService {
+
+    private static final int MAX_PAGE_SIZE = 100;
 
     private final FeeObligationRepository feeObligationRepository;
     private final CollectionCampaignRepository collectionCampaignRepository;
@@ -79,7 +83,7 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
     }
 
     @Override
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void markPaid(Long obligationId) {
         FeeObligation obligation = findObligationOrThrow(obligationId);
 
@@ -107,7 +111,7 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
     }
 
     @Override
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public FeeObligation.PaymentStatus recalculateAfterReversal(Long obligationId) {
         FeeObligation obligation = findObligationOrThrow(obligationId);
         if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.CANCELLED) {
@@ -175,7 +179,53 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
             obligations = feeObligationRepository.findAll();
         }
 
+        obligations = obligations.stream()
+                .sorted(Comparator.comparing(FeeObligation::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+
         return mapObligations(obligations);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<FeeObligationDto> getObligationsPageForViewer(UserPrincipal viewer,
+                                                                      Long campaignId,
+                                                                      Long apartmentId,
+                                                                      String paymentStatus,
+                                                                      int page,
+                                                                      int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+
+        FeeObligation.PaymentStatus filterStatus = parseStatusFilter(paymentStatus);
+        List<FeeObligationDto> mapped = getObligationsForViewer(viewer, campaignId, apartmentId);
+        if (filterStatus != null) {
+            String target = filterStatus.name();
+            mapped = mapped.stream()
+                    .filter(dto -> target.equalsIgnoreCase(dto.getPaymentStatus()))
+                    .toList();
+        }
+
+        int totalCount = mapped.size();
+        int totalPages = totalCount == 0 ? 0 : (int) Math.ceil((double) totalCount / safeSize);
+        int fromIndex = Math.min(safePage * safeSize, totalCount);
+        int toIndex = Math.min(fromIndex + safeSize, totalCount);
+        List<FeeObligationDto> slice = List.copyOf(mapped.subList(fromIndex, toIndex));
+
+        return new PageResponse<>(slice, safePage, safeSize, totalCount, totalPages);
+    }
+
+    private FeeObligation.PaymentStatus parseStatusFilter(String paymentStatus) {
+        if (paymentStatus == null || paymentStatus.isBlank()) {
+            return null;
+        }
+        try {
+            return FeeObligation.PaymentStatus.valueOf(paymentStatus.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new AppException("INVALID_PAYMENT_STATUS",
+                    "Trạng thái thanh toán không hợp lệ (chỉ hỗ trợ UNPAID, PAID, OVERDUE, CANCELLED)",
+                    HttpStatus.BAD_REQUEST);
+        }
     }
 
     private List<FeeObligationDto> mapObligations(List<FeeObligation> obligations) {
@@ -208,6 +258,8 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
             CollectionCampaign campaign = campaignMap.get(o.getCampaignId());
             if (campaign != null) {
                 dto.setCampaignTitle(campaign.getTitle());
+                dto.setFeePeriod(campaign.getCyclePeriod());
+                dto.setDueDate(campaign.getDueDate());
                 dto.setFeeTypeId(campaign.getFeeTypeId());
                 FeeType feeType = feeTypeMap.get(campaign.getFeeTypeId());
                 if (feeType != null) {
