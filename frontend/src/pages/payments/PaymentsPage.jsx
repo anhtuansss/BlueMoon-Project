@@ -68,13 +68,17 @@ export function PaymentsPage() {
     setLoading(true);
     try {
       const [obligationsData, paymentsData, bankTxData] = await Promise.allSettled([
-        feeService.getFeeObligations(),
+        feeService.getFeeObligations({ size: 100 }),
         paymentService.getPayments(),
         isResident ? Promise.resolve([]) : paymentService.getBankTransactions('ALL'),
       ]);
 
-      if (obligationsData.status === 'fulfilled' && Array.isArray(obligationsData.value)) {
-        setObligations(obligationsData.value);
+      // API F05 trả phân trang { items: [...] }; chấp nhận cả mảng thuần.
+      const obligationRows = obligationsData.status === 'fulfilled'
+        ? (Array.isArray(obligationsData.value) ? obligationsData.value : obligationsData.value?.items)
+        : null;
+      if (Array.isArray(obligationRows)) {
+        setObligations(obligationRows);
       }
       if (paymentsData.status === 'fulfilled' && Array.isArray(paymentsData.value)) {
         setPayments(paymentsData.value);
