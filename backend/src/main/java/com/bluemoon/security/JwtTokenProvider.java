@@ -69,6 +69,10 @@ public class JwtTokenProvider {
         return (String) getClaimsFromToken(token).get("role");
     }
 
+    public Date getExpirationDateFromToken(String token) {
+        return getClaimsFromToken(token).getExpiration();
+    }
+
     public boolean validateToken(String token) {
         try {
             Jwts.parser().verifyWith(key).build().parseSignedClaims(token);

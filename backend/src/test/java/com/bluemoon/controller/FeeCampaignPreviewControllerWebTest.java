@@ -6,6 +6,7 @@ import com.bluemoon.dto.fee.FeeObligationPreviewItemDto;
 import com.bluemoon.exception.GlobalExceptionHandler;
 import com.bluemoon.security.JwtAuthenticationFilter;
 import com.bluemoon.security.JwtTokenProvider;
+import com.bluemoon.security.TokenBlacklistService;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.FeeCampaignService;
 import com.bluemoon.service.FeeObligationQueryService;
@@ -34,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(FeeCampaignController.class)
-@Import({SecurityConfig.class, JwtAuthenticationFilter.class, JwtTokenProvider.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, JwtAuthenticationFilter.class, JwtTokenProvider.class, TokenBlacklistService.class, GlobalExceptionHandler.class})
 class FeeCampaignPreviewControllerWebTest {
 
     @Autowired

@@ -4,6 +4,7 @@ public class LoginResponse {
     private String token;
     private String tokenType = "Bearer";
     private Long accountId;
+    private Long personId;
     private String username;
     private String role;
     private String fullName;
@@ -11,9 +12,14 @@ public class LoginResponse {
     public LoginResponse() {}
 
     public LoginResponse(String token, Long accountId, String username, String role, String fullName) {
+        this(token, accountId, null, username, role, fullName);
+    }
+
+    public LoginResponse(String token, Long accountId, Long personId, String username, String role, String fullName) {
         this.token = token;
         this.tokenType = "Bearer";
         this.accountId = accountId;
+        this.personId = personId;
         this.username = username;
         this.role = role;
         this.fullName = fullName;
@@ -41,6 +47,14 @@ public class LoginResponse {
 
     public void setAccountId(Long accountId) {
         this.accountId = accountId;
+    }
+
+    public Long getPersonId() {
+        return personId;
+    }
+
+    public void setPersonId(Long personId) {
+        this.personId = personId;
     }
 
     public String getUsername() {
