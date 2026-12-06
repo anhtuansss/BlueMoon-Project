@@ -99,6 +99,8 @@ abstract class IntegrationTestSupport {
         registry.add("spring.datasource.password", () -> password);
         // Không cho Hibernate tự thêm cột/bảng: ánh xạ phải khớp đúng schema chuẩn
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
+        // F06: bật mock mode (tài khoản nhận giả MOCK-DEMO, không cần khóa/tài khoản thật)
+        registry.add("sepay.mock-webhook.enabled", () -> "true");
     }
 
     private static synchronized void rebuildDatabase(String serverUrl, String databaseUrl, String name,

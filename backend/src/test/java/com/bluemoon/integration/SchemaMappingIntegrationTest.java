@@ -52,7 +52,8 @@ class SchemaMappingIntegrationTest extends IntegrationTestSupport {
 
         int obligationId = count("SELECT obligation_id FROM FeeObligation");
         int amount = count("SELECT amount_due FROM FeeObligation");
-        var payment = body("amount", amount, "method", "CASH");
+        // paidAt dạng ISO-8601 có "Z" đúng như docs/API_CONTRACT.md
+        var payment = body("amount", amount, "method", "CASH", "paidAt", "2026-11-18T07:00:00Z");
         expect(post("/fee-obligations/" + obligationId + "/payments", staff, payment), 201);
         expectError(post("/fee-obligations/" + obligationId + "/payments", staff, payment),
                 409, "OBLIGATION_ALREADY_PAID");
@@ -60,14 +61,17 @@ class SchemaMappingIntegrationTest extends IntegrationTestSupport {
         assertEquals(1, count("SELECT COUNT(*) FROM FeeObligation WHERE payment_status = 'PAID'"));
         expect(get("/fee-obligations", staff), 200);
 
-        expect(post("/integrations/sepay/mock-webhook", null, body("transactionId", "T1", "amount", 1000,
-                "content", "noi dung", "referenceCode", "REF1")), 200);
+        // Webhook thật bắt buộc API key: không có header Authorization thì bị từ chối và không lưu gì.
         expect(post("/integrations/sepay/webhook", null, body("id", 99, "transferAmount", 5000,
-                "transferType", "in", "subAccount", "SUB1", "content", "x".repeat(300))), 200);
-        assertEquals(2, count("SELECT COUNT(*) FROM BankTransaction WHERE processing_status = 'RECEIVED'"));
+                "transferType", "in", "content", "x")), 401);
+
+        // Mock webhook (đã bật bằng cấu hình test): nội dung dài 300 ký tự bị cắt còn 255, payload gốc lưu ở raw_payload.
+        // Không có mã tham chiếu nên giao dịch được đối soát ngay thành UNMATCHED (không còn nằm ở RECEIVED).
+        expect(post("/integrations/sepay/mock-webhook", staff, body("transactionId", "T1", "amount", 1000,
+                "content", "x".repeat(300), "referenceCode", "REF1")), 200);
+        assertEquals(1, count("SELECT COUNT(*) FROM BankTransaction WHERE processing_status = 'UNMATCHED' "
+                + "AND CHAR_LENGTH(transfer_content) = 255 AND payment_id IS NULL"));
         assertEquals(1, count("SELECT COUNT(*) FROM BankTransaction "
                 + "WHERE JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.referenceCode')) = 'REF1'"));
-        assertEquals(1, count("SELECT COUNT(*) FROM BankTransaction "
-                + "WHERE JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.subAccount')) = 'SUB1'"));
     }
 }

@@ -1,114 +1,335 @@
 package com.bluemoon.service.impl;
 
+import com.bluemoon.dto.fee.FeeObligationDto;
+import com.bluemoon.dto.fee.PayableObligationSnapshot;
+import com.bluemoon.dto.payment.BankTransactionResponse;
+import com.bluemoon.dto.payment.CreateDonationPaymentRequestDto;
 import com.bluemoon.dto.payment.ManualPaymentRequest;
 import com.bluemoon.dto.payment.MockSepayWebhookRequest;
+import com.bluemoon.dto.payment.PaymentRequestResponse;
 import com.bluemoon.dto.payment.PaymentResponse;
 import com.bluemoon.dto.payment.SepayWebhookPayload;
+import com.bluemoon.dto.response.BillableApartmentSnapshot;
+import com.bluemoon.dto.response.ResidentApartmentScope;
 import com.bluemoon.entity.BankTransaction;
-import com.bluemoon.entity.FeeObligation;
+import com.bluemoon.entity.DonationCampaign;
 import com.bluemoon.entity.Payment;
+import com.bluemoon.entity.PaymentRequest;
 import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.BankTransactionRepository;
-import com.bluemoon.repository.FeeObligationRepository;
+import com.bluemoon.repository.DonationCampaignRepository;
 import com.bluemoon.repository.PaymentRepository;
 import com.bluemoon.repository.PaymentRequestRepository;
+import com.bluemoon.security.UserPrincipal;
+import com.bluemoon.service.ApartmentQueryService;
+import com.bluemoon.service.FeeObligationPaymentService;
+import com.bluemoon.service.FeeObligationQueryService;
 import com.bluemoon.service.PaymentService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
- * Implementation cho Quản lý thanh toán và Mock Webhook SePay (Thành viên 4 - Tuấn - F06).
+ * F06 — thu tiền thủ công, QR (PaymentRequest), webhook SePay và đối soát.
+ * Quy tắc DB cần giữ (schema revised_3): Payment QR phải có payment_request_id; PaymentRequest MATCHED phải có matched_at;
+ * BankTransaction MATCHED phải có payment_id (và chỉ khi MATCHED); Payment MANUAL phải có recorded_by.
  */
 @Service
 public class PaymentServiceImpl implements PaymentService {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentServiceImpl.class);
+    private static final String REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int REF_RANDOM_LENGTH = 6;
+    private static final DateTimeFormatter SEPAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final PaymentRepository paymentRepository;
-    private final FeeObligationRepository feeObligationRepository;
     private final PaymentRequestRepository paymentRequestRepository;
     private final BankTransactionRepository bankTransactionRepository;
+    private final DonationCampaignRepository donationCampaignRepository;
+    private final FeeObligationQueryService feeObligationQueryService;
+    private final FeeObligationPaymentService feeObligationPaymentService;
+    private final ApartmentQueryService apartmentQueryService;
+
+    /** Chế độ demo: không dùng tài khoản thật, QR chỉ là nhãn minh họa, giao dịch do /mock-webhook tạo ra. */
+    @Value("${sepay.mock-webhook.enabled:false}")
+    private boolean mockMode;
+    private static final String MOCK_ACCOUNT = "MOCK-DEMO";
+
+    @Value("${sepay.bank.id:MBBank}")
+    private String bankId;
+    @Value("${sepay.bank.account-number:}")
+    private String bankAccountNumber;
+    @Value("${sepay.bank.account-name:}")
+    private String bankAccountName;
+    @Value("${sepay.qr.timeout-minutes:30}")
+    private long qrTimeoutMinutes;
 
     public PaymentServiceImpl(PaymentRepository paymentRepository,
-                              FeeObligationRepository feeObligationRepository,
                               PaymentRequestRepository paymentRequestRepository,
-                              BankTransactionRepository bankTransactionRepository) {
+                              BankTransactionRepository bankTransactionRepository,
+                              DonationCampaignRepository donationCampaignRepository,
+                              FeeObligationQueryService feeObligationQueryService,
+                              FeeObligationPaymentService feeObligationPaymentService,
+                              ApartmentQueryService apartmentQueryService) {
         this.paymentRepository = paymentRepository;
-        this.feeObligationRepository = feeObligationRepository;
         this.paymentRequestRepository = paymentRequestRepository;
         this.bankTransactionRepository = bankTransactionRepository;
+        this.donationCampaignRepository = donationCampaignRepository;
+        this.feeObligationQueryService = feeObligationQueryService;
+        this.feeObligationPaymentService = feeObligationPaymentService;
+        this.apartmentQueryService = apartmentQueryService;
     }
+
+    // ==================== 1. Thu thủ công ====================
 
     @Override
     @Transactional
     public PaymentResponse recordManualPayment(Long obligationId, ManualPaymentRequest request, Long recordedByAccountId) {
-        FeeObligation obligation = feeObligationRepository.findById(obligationId)
-                .orElseThrow(() -> new AppException("OBLIGATION_NOT_FOUND", "Không tìm thấy nghĩa vụ phí", HttpStatus.NOT_FOUND));
+        requireAccount(recordedByAccountId);
+        PayableObligationSnapshot obligation = feeObligationQueryService.getPayableObligation(obligationId);
 
-        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.PAID) {
-            throw new AppException("OBLIGATION_ALREADY_PAID", "Nghĩa vụ phí này đã được thanh toán hoàn tất", HttpStatus.CONFLICT);
-        }
-
-        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.CANCELLED) {
-            throw new AppException("OBLIGATION_CANCELLED", "Nghĩa vụ phí đã bị hủy", HttpStatus.BAD_REQUEST);
-        }
-
-        // Nghiệp vụ bắt buộc: Thanh toán một lần và phải đúng 100% số tiền
         if (request.getAmount() == null || request.getAmount().compareTo(obligation.getAmountDue()) != 0) {
             throw new AppException("INVALID_PAYMENT_AMOUNT",
-                    "Số tiền thanh toán phải bằng đúng số tiền nghĩa vụ (" + obligation.getAmountDue() + ")", HttpStatus.BAD_REQUEST);
+                    "Số tiền thanh toán phải bằng đúng số tiền nghĩa vụ (" + obligation.getAmountDue().toPlainString() + ")",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
         }
-
-        Payment.PaymentMethod method;
-        try {
-            method = Payment.PaymentMethod.valueOf(request.getMethod().toUpperCase());
-            if (method == Payment.PaymentMethod.QR) {
-                throw new IllegalArgumentException();
-            }
-        } catch (Exception e) {
-            throw new AppException("INVALID_PAYMENT_METHOD", "Phương thức thanh toán thủ công chỉ chấp nhận CASH hoặc BANK_TRANSFER", HttpStatus.BAD_REQUEST);
-        }
-
-        LocalDateTime paymentTime = request.getPaidAt() != null ? request.getPaidAt() : LocalDateTime.now();
+        Payment.PaymentMethod method = parseManualMethod(request.getMethod());
 
         Payment payment = new Payment();
-        payment.setObligationId(obligation.getId());
+        payment.setObligationId(obligation.getObligationId());
         payment.setApartmentId(obligation.getApartmentId());
         payment.setPayerPersonId(request.getPayerPersonId());
         payment.setAmount(request.getAmount());
         payment.setPaymentMethod(method);
         payment.setPaymentStatus(Payment.PaymentStatus.CONFIRMED);
         payment.setPaymentSource(Payment.PaymentSource.MANUAL);
-        payment.setPaidAt(paymentTime);
-        payment.setRecordedByAccountId(recordedByAccountId != null ? recordedByAccountId : 1L);
+        payment.setPaidAt(paidAtOrNow(request.getPaidAt()));
+        payment.setRecordedByAccountId(recordedByAccountId);
+        Payment saved = saveConfirmedPayment(payment);
 
-        Payment savedPayment = paymentRepository.save(payment);
+        feeObligationPaymentService.markPaid(obligation.getObligationId());
 
-        // Cập nhật nghĩa vụ phí trong cùng transaction
-        obligation.setPaymentStatus(FeeObligation.PaymentStatus.PAID);
-        feeObligationRepository.save(obligation);
-
-        return mapToResponse(savedPayment);
+        // QR còn chờ của nghĩa vụ này không còn dùng được: hủy để cư dân không chuyển trùng tiền.
+        paymentRequestRepository.findByObligationIdAndStatus(obligationId, PaymentRequest.RequestStatus.PENDING)
+                .ifPresent(pr -> {
+                    pr.setStatus(PaymentRequest.RequestStatus.CANCELLED);
+                    paymentRequestRepository.save(pr);
+                });
+        return toResponse(saved, new Lookups());
     }
 
     @Override
     @Transactional
+    public PaymentResponse recordManualDonationPayment(Long donationCampaignId, ManualPaymentRequest request, Long recordedByAccountId) {
+        requireAccount(recordedByAccountId);
+        DonationCampaign campaign = requireActiveDonation(donationCampaignId);
+        if (request.getApartmentId() == null) {
+            throw new AppException("APARTMENT_REQUIRED", "Cần chọn căn hộ thực hiện đóng góp", HttpStatus.BAD_REQUEST);
+        }
+        apartmentQueryService.getActiveApartment(String.valueOf(request.getApartmentId()));
+        requireWholeVnd(request.getAmount(), "INVALID_DONATION_AMOUNT");
+        Payment.PaymentMethod method = parseManualMethod(request.getMethod());
+
+        Payment payment = new Payment();
+        payment.setDonationCampaignId(campaign.getId());
+        payment.setApartmentId(request.getApartmentId());
+        payment.setPayerPersonId(request.getPayerPersonId());
+        payment.setAmount(request.getAmount());
+        payment.setPaymentMethod(method);
+        payment.setPaymentStatus(Payment.PaymentStatus.CONFIRMED);
+        payment.setPaymentSource(Payment.PaymentSource.MANUAL);
+        payment.setPaidAt(paidAtOrNow(request.getPaidAt()));
+        payment.setRecordedByAccountId(recordedByAccountId);
+        return toResponse(saveConfirmedPayment(payment), new Lookups());
+    }
+
+    // ==================== 2. Tra cứu / đảo thanh toán ====================
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentResponse> getAllPayments(UserPrincipal viewer, Long apartmentId, Long obligationId, Long donationCampaignId) {
+        Long scopedApartment = apartmentId;
+        if (isResident(viewer)) {
+            Long own = residentApartmentId(viewer);
+            if (own == null) {
+                return List.of();
+            }
+            if (apartmentId != null && !apartmentId.equals(own)) {
+                throw scopeForbidden();
+            }
+            scopedApartment = own;
+        }
+
+        List<Payment> payments;
+        if (obligationId != null) {
+            payments = paymentRepository.findByObligationIdOrderByPaidAtDesc(obligationId);
+        } else if (donationCampaignId != null) {
+            payments = paymentRepository.findByDonationCampaignIdOrderByPaidAtDesc(donationCampaignId);
+        } else if (scopedApartment != null) {
+            payments = paymentRepository.findByApartmentIdOrderByPaidAtDesc(scopedApartment);
+        } else {
+            payments = paymentRepository.findAllByOrderByPaidAtDesc();
+        }
+        if (scopedApartment != null) {
+            Long apt = scopedApartment;
+            payments = payments.stream().filter(p -> apt.equals(p.getApartmentId())).toList();
+        }
+        Lookups lookups = new Lookups();
+        return payments.stream().map(p -> toResponse(p, lookups)).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PaymentResponse getPaymentById(UserPrincipal viewer, Long id) {
+        Payment payment = findPayment(id);
+        assertApartmentAccess(viewer, payment.getApartmentId());
+        return toResponse(payment, new Lookups());
+    }
+
+    @Override
+    @Transactional
+    public PaymentResponse reversePayment(Long paymentId, String reason, Long reversedByAccountId) {
+        requireAccount(reversedByAccountId);
+        if (reason == null || reason.isBlank()) {
+            throw new AppException("REVERSAL_REASON_REQUIRED", "Cần nhập lý do đảo thanh toán", HttpStatus.BAD_REQUEST);
+        }
+        Payment payment = findPayment(paymentId);
+        if (payment.getPaymentStatus() == Payment.PaymentStatus.REVERSED) {
+            throw new AppException("PAYMENT_ALREADY_REVERSED", "Thanh toán này đã được đảo trước đó", HttpStatus.CONFLICT);
+        }
+        payment.setPaymentStatus(Payment.PaymentStatus.REVERSED);
+        payment.setReversalReason(reason.trim());
+        payment.setReversedByAccountId(reversedByAccountId);
+        payment.setReversedAt(LocalDateTime.now());
+        Payment saved = paymentRepository.saveAndFlush(payment);
+
+        if (saved.getObligationId() != null) {
+            feeObligationPaymentService.recalculateAfterReversal(saved.getObligationId());
+        }
+        return toResponse(saved, new Lookups());
+    }
+
+    // ==================== 3. QR / PaymentRequest ====================
+
+    @Override
+    @Transactional
+    public PaymentRequestResponse createFeePaymentRequest(Long obligationId, UserPrincipal viewer) {
+        PayableObligationSnapshot obligation = feeObligationQueryService.getPayableObligation(obligationId);
+        assertApartmentAccess(viewer, obligation.getApartmentId());
+
+        Optional<PaymentRequest> existing = paymentRequestRepository.findByObligationIdAndStatus(obligationId, PaymentRequest.RequestStatus.PENDING);
+        if (existing.isPresent()) {
+            PaymentRequest pr = existing.get();
+            if (pr.getExpiresAt().isAfter(LocalDateTime.now())) {
+                return toRequestResponse(pr, new Lookups());
+            }
+            pr.setStatus(PaymentRequest.RequestStatus.EXPIRED);
+            // flush trước để slot "1 QR PENDING / nghĩa vụ" được giải phóng trước khi chèn QR mới
+            paymentRequestRepository.saveAndFlush(pr);
+        }
+
+        PaymentRequest pr = new PaymentRequest();
+        pr.setObligationId(obligationId);
+        pr.setApartmentId(obligation.getApartmentId());
+        pr.setCreatedByAccountId(viewer.getAccountId());
+        pr.setAmount(obligation.getAmountDue());
+        pr.setPaymentReference(newReference('F', obligationId));
+        pr.setStatus(PaymentRequest.RequestStatus.PENDING);
+        pr.setExpiresAt(LocalDateTime.now().plusMinutes(qrTimeoutMinutes));
+        return toRequestResponse(paymentRequestRepository.save(pr), new Lookups());
+    }
+
+    @Override
+    @Transactional
+    public PaymentRequestResponse createDonationPaymentRequest(Long donationCampaignId, CreateDonationPaymentRequestDto request, UserPrincipal viewer) {
+        DonationCampaign campaign = requireActiveDonation(donationCampaignId);
+        requireWholeVnd(request.getAmount(), "INVALID_DONATION_AMOUNT");
+
+        Long apartmentId;
+        if (isResident(viewer)) {
+            apartmentId = residentApartmentId(viewer);
+            if (apartmentId == null || (request.getApartmentId() != null && !request.getApartmentId().equals(apartmentId))) {
+                throw scopeForbidden();
+            }
+        } else {
+            if (request.getApartmentId() == null) {
+                throw new AppException("APARTMENT_REQUIRED", "Cần chọn căn hộ thực hiện đóng góp", HttpStatus.BAD_REQUEST);
+            }
+            apartmentId = request.getApartmentId();
+            apartmentQueryService.getActiveApartment(String.valueOf(apartmentId));
+        }
+
+        PaymentRequest pr = new PaymentRequest();
+        pr.setDonationCampaignId(campaign.getId());
+        pr.setApartmentId(apartmentId);
+        pr.setCreatedByAccountId(viewer.getAccountId());
+        pr.setAmount(request.getAmount());
+        pr.setPaymentReference(newReference('D', campaign.getId()));
+        pr.setStatus(PaymentRequest.RequestStatus.PENDING);
+        pr.setExpiresAt(LocalDateTime.now().plusMinutes(qrTimeoutMinutes));
+        return toRequestResponse(paymentRequestRepository.save(pr), new Lookups());
+    }
+
+    @Override
+    @Transactional
+    public PaymentRequestResponse getPaymentRequestById(Long id, UserPrincipal viewer) {
+        PaymentRequest pr = findRequest(id);
+        assertApartmentAccess(viewer, pr.getApartmentId());
+        expireIfNeeded(pr);
+        return toRequestResponse(pr, new Lookups());
+    }
+
+    @Override
+    @Transactional
+    public PaymentRequestResponse cancelPaymentRequest(Long id, UserPrincipal viewer) {
+        PaymentRequest pr = findRequest(id);
+        assertApartmentAccess(viewer, pr.getApartmentId());
+        expireIfNeeded(pr);
+        if (pr.getStatus() != PaymentRequest.RequestStatus.PENDING) {
+            throw new AppException("INVALID_REQUEST_STATUS", "Chỉ có thể hủy yêu cầu đang ở trạng thái PENDING", HttpStatus.CONFLICT);
+        }
+        pr.setStatus(PaymentRequest.RequestStatus.CANCELLED);
+        return toRequestResponse(paymentRequestRepository.save(pr), new Lookups());
+    }
+
+    // ==================== 4. Webhook SePay & đối soát ====================
+
+    @Override
+    @Transactional
     public void processWebhook(SepayWebhookPayload payload) {
-        // TODO [Tuấn - Week 1]: Xử lý webhook từ SePay (idempotency qua external_transaction_id, kiểm tra gateway, đối soát PaymentRequest PENDING)
         if (payload == null || payload.getId() == null) {
-            return;
+            throw new AppException("INVALID_WEBHOOK_PAYLOAD", "Webhook thiếu mã giao dịch", HttpStatus.BAD_REQUEST);
         }
+        ingest(String.valueOf(payload.getId()), payload);
+    }
 
-        String externalId = String.valueOf(payload.getId());
+    /** Lưu giao dịch ngân hàng (idempotent theo mã giao dịch) rồi đối soát. Dùng chung cho webhook thật và mock. */
+    private void ingest(String externalId, SepayWebhookPayload payload) {
         if (bankTransactionRepository.existsByExternalTransactionId(externalId)) {
-            // Idempotent: Bỏ qua giao dịch đã lưu
+            log.info("Giao dịch SePay {} đã xử lý, bỏ qua (idempotent)", externalId);
             return;
         }
-
-        // Bảng BankTransaction bắt buộc amount > 0
+        // Bảng BankTransaction có CHECK amount > 0 nên không lưu được giao dịch số tiền rỗng/âm.
         if (payload.getTransferAmount() == null || payload.getTransferAmount().signum() <= 0) {
             throw new AppException("INVALID_PAYMENT_AMOUNT", "Số tiền giao dịch phải lớn hơn 0", HttpStatus.BAD_REQUEST);
         }
@@ -119,56 +340,438 @@ public class PaymentServiceImpl implements PaymentService {
         tx.setAccountNumber(payload.getAccountNumber() != null ? payload.getAccountNumber() : "UNKNOWN");
         tx.setAmount(payload.getTransferAmount());
         tx.setDirection("in".equalsIgnoreCase(payload.getTransferType()) ? BankTransaction.Direction.IN : BankTransaction.Direction.OUT);
-        tx.setContent(truncateContent(payload.getContent()));
-        // Các trường không có cột riêng (subAccount, referenceCode, ...) nằm trong raw_payload
-        tx.setRawPayload(toJson(payload));
+        tx.setContent(truncate(payload.getContent(), 255));
+        tx.setTransactionDate(parseTransactionDate(payload.getTransactionDate()));
+        tx.setRawPayload(jsonMapper.writeValueAsString(payload));
         tx.setProcessingStatus(BankTransaction.ProcessingStatus.RECEIVED);
-        tx.setNotes("Nhận từ SePay Webhook");
+        tx.setNotes("Đã tiếp nhận từ SePay");
+        BankTransaction saved = bankTransactionRepository.saveAndFlush(tx);
 
-        bankTransactionRepository.save(tx);
+        reconcile(saved);
     }
 
     @Override
     @Transactional
     public void processMockWebhook(MockSepayWebhookRequest request) {
-        // TODO [Tuấn - Week 1]: Hoàn thiện mock webhook phục vụ kiểm thử luồng thanh toán QR tự động
         if (bankTransactionRepository.existsByExternalTransactionId(request.getTransactionId())) {
-            throw new AppException("DUPLICATE_TRANSACTION", "Giao dịch đã tồn tại (idempotency check)", HttpStatus.CONFLICT);
+            throw new AppException("DUPLICATE_TRANSACTION", "Giao dịch kiểm thử " + request.getTransactionId() + " đã tồn tại", HttpStatus.CONFLICT);
+        }
+        SepayWebhookPayload payload = new SepayWebhookPayload();
+        try {
+            payload.setId(Long.parseLong(request.getTransactionId()));
+        } catch (NumberFormatException e) {
+            // mã giao dịch demo dạng chữ (vd "DEMO-1"): vẫn giữ nguyên làm external_transaction_id bên dưới
+        }
+        payload.setGateway("MOCK_SEPAY");
+        payload.setAccountNumber(request.getAccountNumber() != null ? request.getAccountNumber() : expectedAccount());
+        payload.setTransferAmount(request.getAmount());
+        payload.setTransferType("in");
+        payload.setContent(request.getContent());
+        payload.setReferenceCode(request.getReferenceCode());
+        payload.setTransactionDate(LocalDateTime.now().format(SEPAY_TIME));
+        ingest(request.getTransactionId(), payload);
+    }
+
+    /** Đối soát một giao dịch vừa lưu (RECEIVED). Mọi nhánh đều để lại BankTransaction ở trạng thái cuối. */
+    private void reconcile(BankTransaction tx) {
+        if (tx.getDirection() != BankTransaction.Direction.IN) {
+            finish(tx, BankTransaction.ProcessingStatus.INVALID, "Không phải giao dịch tiền vào");
+            return;
+        }
+        String expectedAccount = expectedAccount();
+        if (expectedAccount.isBlank() || !expectedAccount.equals(tx.getAccountNumber())) {
+            finish(tx, BankTransaction.ProcessingStatus.INVALID, "Sai tài khoản nhận (" + tx.getAccountNumber() + ")");
+            return;
         }
 
-        BankTransaction tx = new BankTransaction();
-        tx.setExternalTransactionId(request.getTransactionId());
-        tx.setGateway(BankTransaction.Gateway.SEPAY);
-        tx.setAccountNumber(request.getAccountNumber() != null ? request.getAccountNumber() : "TEST_ACC");
-        tx.setAmount(request.getAmount());
-        tx.setDirection(BankTransaction.Direction.IN);
-        tx.setContent(truncateContent(request.getContent()));
-        tx.setRawPayload(toJson(request));
-        tx.setProcessingStatus(BankTransaction.ProcessingStatus.RECEIVED);
-        tx.setNotes("Giao dịch kiểm thử qua Mock Webhook");
+        String normalized = normalize(tx.getContent());
+        List<PaymentRequest> candidates = paymentRequestRepository.findByStatus(PaymentRequest.RequestStatus.PENDING).stream()
+                .filter(pr -> normalized.contains(pr.getPaymentReference()))
+                .toList();
+        if (candidates.isEmpty()) {
+            finish(tx, BankTransaction.ProcessingStatus.UNMATCHED, "Không tìm thấy mã tham chiếu thanh toán đang chờ trong nội dung chuyển khoản");
+            return;
+        }
+        if (candidates.size() > 1) {
+            finish(tx, BankTransaction.ProcessingStatus.UNMATCHED, "Nội dung khớp nhiều yêu cầu thanh toán, cần xử lý thủ công");
+            return;
+        }
 
+        PaymentRequest pr = candidates.getFirst();
+        if (!pr.getExpiresAt().isAfter(LocalDateTime.now())) {
+            pr.setStatus(PaymentRequest.RequestStatus.EXPIRED);
+            paymentRequestRepository.save(pr);
+            finish(tx, BankTransaction.ProcessingStatus.INVALID, "Yêu cầu " + pr.getPaymentReference() + " đã hết hạn khi nhận tiền");
+            return;
+        }
+        if (tx.getAmount().compareTo(pr.getAmount()) != 0) {
+            finish(tx, BankTransaction.ProcessingStatus.INVALID,
+                    "Số tiền chuyển (" + tx.getAmount().toPlainString() + ") khác số tiền yêu cầu (" + pr.getAmount().toPlainString() + ")");
+            return;
+        }
+        String blocker = targetBlocker(pr);
+        if (blocker != null) {
+            finish(tx, BankTransaction.ProcessingStatus.INVALID, blocker);
+            return;
+        }
+
+        Payment payment = new Payment();
+        payment.setObligationId(pr.getObligationId());
+        payment.setDonationCampaignId(pr.getDonationCampaignId());
+        payment.setApartmentId(pr.getApartmentId());
+        payment.setPaymentRequestId(pr.getId());
+        payment.setAmount(tx.getAmount());
+        payment.setPaymentMethod(Payment.PaymentMethod.QR);
+        payment.setPaymentStatus(Payment.PaymentStatus.CONFIRMED);
+        payment.setPaymentSource(Payment.PaymentSource.AUTOMATIC);
+        payment.setPaidAt(tx.getTransactionDate());
+        Payment savedPayment = saveConfirmedPayment(payment);
+        markMatched(pr, tx.getTransactionDate());
+
+        if (pr.getObligationId() != null) {
+            feeObligationPaymentService.markPaid(pr.getObligationId());
+        }
+        tx.setPaymentId(savedPayment.getId());
+        finish(tx, BankTransaction.ProcessingStatus.MATCHED, "Đối soát tự động thành công (" + pr.getPaymentReference() + ")");
+        log.info("Đối soát SePay {} -> payment #{}", tx.getExternalTransactionId(), savedPayment.getId());
+    }
+
+    /** BQT/NV gán thủ công giao dịch UNMATCHED/INVALID vào một yêu cầu thanh toán. */
+    @Override
+    @Transactional
+    public PaymentResponse resolveBankTransaction(Long bankTransactionId, Long paymentRequestId, String note, Long resolvedByAccountId) {
+        requireAccount(resolvedByAccountId);
+        BankTransaction tx = bankTransactionRepository.findById(bankTransactionId)
+                .orElseThrow(() -> new AppException("TRANSACTION_NOT_FOUND", "Không tìm thấy giao dịch ngân hàng", HttpStatus.NOT_FOUND));
+        if (tx.getProcessingStatus() != BankTransaction.ProcessingStatus.UNMATCHED
+                && tx.getProcessingStatus() != BankTransaction.ProcessingStatus.INVALID) {
+            throw new AppException("TRANSACTION_NOT_RESOLVABLE", "Chỉ xử lý được giao dịch UNMATCHED hoặc INVALID", HttpStatus.CONFLICT);
+        }
+        if (tx.getDirection() != BankTransaction.Direction.IN) {
+            throw new AppException("TRANSACTION_NOT_INBOUND", "Chỉ gán được giao dịch tiền vào", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        PaymentRequest pr = findRequest(paymentRequestId);
+        if (pr.getStatus() != PaymentRequest.RequestStatus.PENDING && pr.getStatus() != PaymentRequest.RequestStatus.EXPIRED) {
+            throw new AppException("INVALID_REQUEST_STATUS", "Yêu cầu thanh toán phải ở trạng thái PENDING hoặc EXPIRED", HttpStatus.CONFLICT);
+        }
+        if (tx.getAmount().compareTo(pr.getAmount()) != 0) {
+            throw new AppException("INVALID_PAYMENT_AMOUNT", "Số tiền giao dịch không khớp số tiền yêu cầu", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        String blocker = targetBlocker(pr);
+        if (blocker != null) {
+            throw new AppException("TARGET_NOT_PAYABLE", blocker, HttpStatus.CONFLICT);
+        }
+
+        Payment payment = new Payment();
+        payment.setObligationId(pr.getObligationId());
+        payment.setDonationCampaignId(pr.getDonationCampaignId());
+        payment.setApartmentId(pr.getApartmentId());
+        payment.setPaymentRequestId(pr.getId());
+        payment.setAmount(tx.getAmount());
+        payment.setPaymentMethod(Payment.PaymentMethod.QR);
+        payment.setPaymentStatus(Payment.PaymentStatus.CONFIRMED);
+        payment.setPaymentSource(Payment.PaymentSource.MANUAL); // do người xử lý xác nhận
+        payment.setPaidAt(tx.getTransactionDate());
+        payment.setRecordedByAccountId(resolvedByAccountId);
+        Payment saved = saveConfirmedPayment(payment);
+        markMatched(pr, tx.getTransactionDate());
+        if (pr.getObligationId() != null) {
+            feeObligationPaymentService.markPaid(pr.getObligationId());
+        }
+
+        tx.setPaymentId(saved.getId());
+        String extra = note == null || note.isBlank() ? "" : " Ghi chú: " + note.trim();
+        finish(tx, BankTransaction.ProcessingStatus.MATCHED, "Đã xử lý thủ công bởi tài khoản #" + resolvedByAccountId + "." + extra);
+        return toResponse(saved, new Lookups());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BankTransactionResponse> getAllBankTransactions(String status) {
+        List<BankTransaction> list;
+        if (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)) {
+            list = bankTransactionRepository.findAllByOrderByTransactionDateDesc();
+        } else {
+            BankTransaction.ProcessingStatus ps;
+            try {
+                ps = BankTransaction.ProcessingStatus.valueOf(status.trim().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new AppException("INVALID_STATUS_FILTER", "Trạng thái không hợp lệ: " + status, HttpStatus.BAD_REQUEST);
+            }
+            list = bankTransactionRepository.findByProcessingStatusOrderByTransactionDateDesc(ps);
+        }
+        return list.stream().map(this::toBankResponse).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BankTransactionResponse getBankTransactionById(Long id) {
+        return bankTransactionRepository.findById(id).map(this::toBankResponse)
+                .orElseThrow(() -> new AppException("TRANSACTION_NOT_FOUND", "Không tìm thấy giao dịch ngân hàng", HttpStatus.NOT_FOUND));
+    }
+
+    // ==================== Helpers ====================
+
+    /** Lý do mục tiêu của yêu cầu không còn nhận tiền được, hoặc null nếu hợp lệ. */
+    private String targetBlocker(PaymentRequest pr) {
+        if (pr.getObligationId() != null) {
+            try {
+                feeObligationQueryService.getPayableObligation(pr.getObligationId());
+            } catch (AppException e) {
+                return "Nghĩa vụ phí không còn thu được: " + e.getMessage();
+            }
+            return null;
+        }
+        return donationCampaignRepository.findById(pr.getDonationCampaignId())
+                .filter(c -> c.getStatus() == DonationCampaign.DonationStatus.ACTIVE)
+                .isPresent() ? null : "Đợt đóng góp không còn nhận tiền";
+    }
+
+    private void markMatched(PaymentRequest pr, LocalDateTime at) {
+        pr.setStatus(PaymentRequest.RequestStatus.MATCHED);
+        pr.setMatchedAt(at);
+        paymentRequestRepository.save(pr);
+    }
+
+    private void finish(BankTransaction tx, BankTransaction.ProcessingStatus status, String note) {
+        tx.setProcessingStatus(status);
+        tx.setNotes(note);
         bankTransactionRepository.save(tx);
     }
 
-    private static String truncateContent(String content) {
-        return content != null && content.length() > 255 ? content.substring(0, 255) : content;
+    /** Lưu payment CONFIRMED; unique index "1 payment CONFIRMED / nghĩa vụ" chặn thu trùng khi 2 request chạy song song. */
+    private Payment saveConfirmedPayment(Payment payment) {
+        try {
+            return paymentRepository.saveAndFlush(payment);
+        } catch (DataIntegrityViolationException e) {
+            throw new AppException("OBLIGATION_ALREADY_PAID", "Nghĩa vụ phí này đã được thanh toán", HttpStatus.CONFLICT);
+        }
     }
 
-    private String toJson(Object payload) {
-        return jsonMapper.writeValueAsString(payload);
+    private void expireIfNeeded(PaymentRequest pr) {
+        if (pr.getStatus() == PaymentRequest.RequestStatus.PENDING && !pr.getExpiresAt().isAfter(LocalDateTime.now())) {
+            pr.setStatus(PaymentRequest.RequestStatus.EXPIRED);
+            paymentRequestRepository.save(pr);
+        }
     }
 
-    private PaymentResponse mapToResponse(Payment p) {
-        PaymentResponse res = new PaymentResponse();
-        res.setId(p.getId());
-        res.setObligationId(p.getObligationId());
-        res.setApartmentId(p.getApartmentId());
-        res.setAmount(p.getAmount());
-        res.setPaymentMethod(p.getPaymentMethod() != null ? p.getPaymentMethod().name() : null);
-        res.setPaymentStatus(p.getPaymentStatus() != null ? p.getPaymentStatus().name() : null);
-        res.setPaymentSource(p.getPaymentSource() != null ? p.getPaymentSource().name() : null);
-        res.setPaidAt(p.getPaidAt());
-        res.setRecordedByAccountId(p.getRecordedByAccountId());
-        return res;
+    private DonationCampaign requireActiveDonation(Long id) {
+        DonationCampaign campaign = donationCampaignRepository.findById(id)
+                .orElseThrow(() -> new AppException("CAMPAIGN_NOT_FOUND", "Không tìm thấy đợt đóng góp", HttpStatus.NOT_FOUND));
+        if (campaign.getStatus() != DonationCampaign.DonationStatus.ACTIVE) {
+            throw new AppException("CAMPAIGN_CLOSED", "Đợt đóng góp không ở trạng thái đang nhận", HttpStatus.CONFLICT);
+        }
+        return campaign;
+    }
+
+    private Payment findPayment(Long id) {
+        return paymentRepository.findById(id)
+                .orElseThrow(() -> new AppException("PAYMENT_NOT_FOUND", "Không tìm thấy giao dịch thanh toán", HttpStatus.NOT_FOUND));
+    }
+
+    private PaymentRequest findRequest(Long id) {
+        return paymentRequestRepository.findById(id)
+                .orElseThrow(() -> new AppException("PAYMENT_REQUEST_NOT_FOUND", "Không tìm thấy yêu cầu thanh toán", HttpStatus.NOT_FOUND));
+    }
+
+    private static void requireAccount(Long accountId) {
+        if (accountId == null) {
+            throw new AppException("UNAUTHENTICATED", "Thiếu thông tin tài khoản thực hiện", HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    private static boolean isResident(UserPrincipal viewer) {
+        return viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole());
+    }
+
+    private Long residentApartmentId(UserPrincipal viewer) {
+        ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
+        return scope == null ? null : scope.getApartmentId();
+    }
+
+    private void assertApartmentAccess(UserPrincipal viewer, Long apartmentId) {
+        if (isResident(viewer) && !Objects.equals(residentApartmentId(viewer), apartmentId)) {
+            throw scopeForbidden();
+        }
+    }
+
+    private static AppException scopeForbidden() {
+        return new AppException("RESIDENT_APARTMENT_SCOPE_FORBIDDEN",
+                "Cư dân chỉ được thao tác với căn hộ hiện tại của mình", HttpStatus.FORBIDDEN);
+    }
+
+    private static void requireWholeVnd(BigDecimal amount, String code) {
+        if (amount == null || amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 0) {
+            throw new AppException(code, "Số tiền phải là số nguyên VND lớn hơn 0", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+    }
+
+    private static Payment.PaymentMethod parseManualMethod(String method) {
+        if ("CASH".equalsIgnoreCase(method)) {
+            return Payment.PaymentMethod.CASH;
+        }
+        if ("BANK_TRANSFER".equalsIgnoreCase(method)) {
+            return Payment.PaymentMethod.BANK_TRANSFER;
+        }
+        throw new AppException("INVALID_PAYMENT_METHOD", "Phương thức thu thủ công chỉ nhận CASH hoặc BANK_TRANSFER", HttpStatus.BAD_REQUEST);
+    }
+
+    private static LocalDateTime paidAtOrNow(LocalDateTime paidAt) {
+        LocalDateTime now = LocalDateTime.now();
+        if (paidAt == null) {
+            return now;
+        }
+        if (paidAt.isAfter(now.plusMinutes(5))) {
+            throw new AppException("INVALID_PAID_AT", "Thời điểm thanh toán không được ở tương lai", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        return paidAt;
+    }
+
+    /** Mã tham chiếu chỉ gồm chữ + số (ngân hàng thường bỏ ký tự đặc biệt trong nội dung chuyển khoản). */
+    static String newReference(char kind, Long id) {
+        StringBuilder sb = new StringBuilder("BM").append(kind).append(id);
+        for (int i = 0; i < REF_RANDOM_LENGTH; i++) {
+            sb.append(REF_ALPHABET.charAt(RANDOM.nextInt(REF_ALPHABET.length())));
+        }
+        return sb.toString();
+    }
+
+    static String normalize(String content) {
+        return content == null ? "" : content.toUpperCase().replaceAll("[^A-Z0-9]", "");
+    }
+
+    private static String truncate(String s, int max) {
+        return s == null ? null : (s.length() > max ? s.substring(0, max) : s);
+    }
+
+    private static LocalDateTime parseTransactionDate(String value) {
+        if (value == null || value.isBlank()) {
+            return LocalDateTime.now();
+        }
+        try {
+            return LocalDateTime.parse(value.trim(), SEPAY_TIME);
+        } catch (Exception e) {
+            try {
+                return LocalDateTime.parse(value.trim());
+            } catch (Exception ex) {
+                return LocalDateTime.now();
+            }
+        }
+    }
+
+    /** Mock mode dùng tài khoản nhận giả cố định (không phải số tài khoản ngân hàng); chạy thật thì dùng cấu hình. */
+    private String expectedAccount() {
+        return mockMode ? MOCK_ACCOUNT : bankAccountNumber;
+    }
+
+    private String qrUrl(BigDecimal amount, String reference) {
+        return String.format("https://img.vietqr.io/image/%s-%s-compact2.png?amount=%s&addInfo=%s&accountName=%s",
+                bankId, bankAccountNumber, amount.toPlainString(),
+                URLEncoder.encode(reference, StandardCharsets.UTF_8),
+                URLEncoder.encode(bankAccountName, StandardCharsets.UTF_8));
+    }
+
+    // ----- mapping (tên căn hộ / tên đợt thu được tra theo lô, không gọi từng dòng) -----
+
+    private class Lookups {
+        private Map<Long, String> apartments;
+        private Map<Long, String> obligationTitles;
+        private Map<Long, String> donationTitles;
+
+        String apartment(Long id) {
+            if (apartments == null) {
+                apartments = new HashMap<>();
+                for (BillableApartmentSnapshot s : apartmentQueryService.findAllActiveApartments()) {
+                    apartments.put(Long.valueOf(s.getApartmentId()), s.getApartmentNumber());
+                }
+            }
+            return apartments.get(id);
+        }
+
+        String obligationTitle(Long obligationId) {
+            if (obligationTitles == null) {
+                obligationTitles = feeObligationQueryService.getObligationsForViewer(null, null, null).stream()
+                        .filter(o -> o.getCampaignTitle() != null)
+                        .collect(Collectors.toMap(FeeObligationDto::getId, FeeObligationDto::getCampaignTitle, (a, b) -> a));
+            }
+            return obligationTitles.get(obligationId);
+        }
+
+        String donationTitle(Long id) {
+            if (donationTitles == null) {
+                donationTitles = donationCampaignRepository.findAll().stream()
+                        .collect(Collectors.toMap(DonationCampaign::getId, DonationCampaign::getTitle, (a, b) -> a));
+            }
+            return donationTitles.get(id);
+        }
+
+        String title(Long obligationId, Long donationId) {
+            return obligationId != null ? obligationTitle(obligationId) : (donationId != null ? donationTitle(donationId) : null);
+        }
+    }
+
+    private PaymentResponse toResponse(Payment p, Lookups l) {
+        PaymentResponse r = new PaymentResponse();
+        r.setId(p.getId());
+        r.setObligationId(p.getObligationId());
+        r.setDonationCampaignId(p.getDonationCampaignId());
+        r.setPaymentRequestId(p.getPaymentRequestId());
+        r.setCampaignTitle(l.title(p.getObligationId(), p.getDonationCampaignId()));
+        r.setApartmentId(p.getApartmentId());
+        r.setApartmentNumber(l.apartment(p.getApartmentId()));
+        r.setPayerPersonId(p.getPayerPersonId());
+        r.setAmount(p.getAmount());
+        r.setPaymentMethod(p.getPaymentMethod().name());
+        r.setPaymentStatus(p.getPaymentStatus().name());
+        r.setPaymentSource(p.getPaymentSource().name());
+        r.setPaidAt(p.getPaidAt());
+        r.setRecordedByAccountId(p.getRecordedByAccountId());
+        r.setReversalReason(p.getReversalReason());
+        r.setReversedByAccountId(p.getReversedByAccountId());
+        r.setReversedAt(p.getReversedAt());
+        return r;
+    }
+
+    private PaymentRequestResponse toRequestResponse(PaymentRequest pr, Lookups l) {
+        PaymentRequestResponse r = new PaymentRequestResponse();
+        r.setId(pr.getId());
+        r.setObligationId(pr.getObligationId());
+        r.setDonationCampaignId(pr.getDonationCampaignId());
+        r.setCampaignTitle(l.title(pr.getObligationId(), pr.getDonationCampaignId()));
+        r.setApartmentId(pr.getApartmentId());
+        r.setApartmentNumber(l.apartment(pr.getApartmentId()));
+        r.setAmount(pr.getAmount());
+        r.setPaymentReference(pr.getPaymentReference());
+        r.setStatus(pr.getStatus().name());
+        r.setExpiresAt(pr.getExpiresAt());
+        if (mockMode) {
+            // Không trả thông tin ngân hàng nào, không sinh QR thật: người dùng không thể chuyển tiền thật.
+            r.setDemo(true);
+            r.setDemoNotice("DEMO - KHÔNG THANH TOÁN THẬT");
+        } else {
+            r.setBankId(bankId);
+            r.setAccountNumber(bankAccountNumber);
+            r.setAccountName(bankAccountName);
+            r.setQrCodeUrl(qrUrl(pr.getAmount(), pr.getPaymentReference()));
+        }
+        r.setCreatedAt(pr.getCreatedAt());
+        return r;
+    }
+
+    private BankTransactionResponse toBankResponse(BankTransaction tx) {
+        BankTransactionResponse r = new BankTransactionResponse();
+        r.setId(tx.getId());
+        r.setExternalTransactionId(tx.getExternalTransactionId());
+        r.setGateway(tx.getGateway().name());
+        r.setAccountNumber(tx.getAccountNumber());
+        r.setAmount(tx.getAmount());
+        r.setDirection(tx.getDirection().name());
+        r.setContent(tx.getContent());
+        r.setTransactionDate(tx.getTransactionDate());
+        r.setProcessingStatus(tx.getProcessingStatus().name());
+        r.setPaymentId(tx.getPaymentId());
+        r.setNotes(tx.getNotes());
+        r.setCreatedAt(tx.getCreatedAt());
+        return r;
     }
 }

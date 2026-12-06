@@ -1,45 +1,38 @@
 package com.bluemoon.dto.payment;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import lombok.Getter;
+import lombok.Setter;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+@Getter
+@Setter
 public class PaymentResponse {
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long id;
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long obligationId;
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
+    private Long donationCampaignId;
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
+    private Long paymentRequestId;
+    private String campaignTitle;
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long apartmentId;
+    private String apartmentNumber;
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
+    private Long payerPersonId;
     private BigDecimal amount;
     private String paymentMethod;
     private String paymentStatus;
     private String paymentSource;
     private LocalDateTime paidAt;
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long recordedByAccountId;
-    public PaymentResponse() {}
-
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-
-    public Long getObligationId() { return obligationId; }
-    public void setObligationId(Long obligationId) { this.obligationId = obligationId; }
-
-    public Long getApartmentId() { return apartmentId; }
-    public void setApartmentId(Long apartmentId) { this.apartmentId = apartmentId; }
-
-    public BigDecimal getAmount() { return amount; }
-    public void setAmount(BigDecimal amount) { this.amount = amount; }
-
-    public String getPaymentMethod() { return paymentMethod; }
-    public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
-
-    public String getPaymentStatus() { return paymentStatus; }
-    public void setPaymentStatus(String paymentStatus) { this.paymentStatus = paymentStatus; }
-
-    public String getPaymentSource() { return paymentSource; }
-    public void setPaymentSource(String paymentSource) { this.paymentSource = paymentSource; }
-
-    public LocalDateTime getPaidAt() { return paidAt; }
-    public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
-
-    public Long getRecordedByAccountId() { return recordedByAccountId; }
-    public void setRecordedByAccountId(Long recordedByAccountId) { this.recordedByAccountId = recordedByAccountId; }
-
+    private String reversalReason;
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
+    private Long reversedByAccountId;
+    private LocalDateTime reversedAt;
 }
