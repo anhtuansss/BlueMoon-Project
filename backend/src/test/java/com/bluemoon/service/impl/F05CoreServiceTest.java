@@ -124,6 +124,8 @@ class F05CoreServiceTest {
 
         FeeObligation.PaymentStatus status = feeObligationService.recalculateAfterReversal(15L);
         assertEquals(FeeObligation.PaymentStatus.OVERDUE, status);
+        // Trạng thái lưu xuống DB bắt buộc là UNPAID (không lưu cứng OVERDUE xuống DB)
+        assertEquals(FeeObligation.PaymentStatus.UNPAID, paid.getPaymentStatus());
     }
 
     @Test
