@@ -1,11 +1,22 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
 
+function getStoredToken() {
+  return localStorage.getItem('token') || sessionStorage.getItem('token');
+}
+
+function clearAuthStorage() {
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+  sessionStorage.removeItem('token');
+  sessionStorage.removeItem('user');
+}
+
 /**
  * apiClient - Tiện ích gửi HTTP request chuẩn hóa cho toàn dự án BlueMoon
  */
 export async function request(endpoint, options = {}) {
   const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
-  const token = localStorage.getItem('token');
+  const token = getStoredToken();
 
   const headers = {
     'Content-Type': 'application/json',
@@ -22,8 +33,7 @@ export async function request(endpoint, options = {}) {
 
   if (response.status === 401) {
     // Xử lý hết hạn token hoặc chưa đăng nhập
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearAuthStorage();
   }
 
   const data = await response.json().catch(() => null);

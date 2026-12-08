@@ -124,4 +124,81 @@ class AccountServiceTest {
         assertFalse(updated.getIsActive());
         assertEquals(1L, updated.getUpdatedBy());
     }
+
+    @Test
+    void updateActiveStatus_shouldRejectLockingSelf() {
+        Account self = new Account();
+        self.setAccountId(1L);
+        self.setUsername("bqt.admin");
+        self.setRole(AccountRole.BQT);
+        self.setIsActive(true);
+
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(self));
+
+        AppException ex = assertThrows(AppException.class, () ->
+                accountService.updateActiveStatus(1L, false, 1L));
+
+        assertEquals("CANNOT_LOCK_SELF", ex.getErrorCode());
+        verify(accountRepository, never()).save(any(Account.class));
+    }
+
+    @Test
+    void updateActiveStatus_shouldRejectLockingLastActiveBqt() {
+        Account targetBqt = new Account();
+        targetBqt.setAccountId(2L);
+        targetBqt.setUsername("bqt.only");
+        targetBqt.setRole(AccountRole.BQT);
+        targetBqt.setIsActive(true);
+
+        when(accountRepository.findById(2L)).thenReturn(Optional.of(targetBqt));
+        when(accountRepository.countByRoleAndIsActiveTrue(AccountRole.BQT)).thenReturn(1L);
+
+        AppException ex = assertThrows(AppException.class, () ->
+                accountService.updateActiveStatus(2L, false, 99L));
+
+        assertEquals("LAST_ACTIVE_BQT", ex.getErrorCode());
+        verify(accountRepository, never()).save(any(Account.class));
+    }
+
+    @Test
+    void updateAccountRole_shouldChangeRoleAndProtectOwnOrLastBqtRole() {
+        Account target = new Account();
+        target.setAccountId(5L);
+        target.setUsername("nv.test");
+        target.setRole(AccountRole.NV);
+        target.setIsActive(true);
+
+        when(accountRepository.findById(5L)).thenReturn(Optional.of(target));
+        when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var updated = accountService.updateAccountRole(5L, AccountRole.BQT, 1L);
+        assertEquals("BQT", updated.getRole());
+        assertEquals(1L, updated.getUpdatedBy());
+
+        AppException selfEx = assertThrows(AppException.class, () ->
+                accountService.updateAccountRole(5L, AccountRole.RESIDENT, 5L));
+        assertEquals("CANNOT_CHANGE_OWN_ROLE", selfEx.getErrorCode());
+
+        when(accountRepository.countByRoleAndIsActiveTrue(AccountRole.BQT)).thenReturn(1L);
+        AppException lastBqtEx = assertThrows(AppException.class, () ->
+                accountService.updateAccountRole(5L, AccountRole.NV, 1L));
+        assertEquals("LAST_ACTIVE_BQT", lastBqtEx.getErrorCode());
+    }
+
+    @Test
+    void resetPassword_shouldEncodePasswordAndSetUpdatedBy() {
+        Account target = new Account();
+        target.setAccountId(7L);
+        target.setUsername("resident.test");
+        target.setRole(AccountRole.RESIDENT);
+        target.setPasswordHash(passwordEncoder.encode("oldpass123"));
+
+        when(accountRepository.findById(7L)).thenReturn(Optional.of(target));
+        when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        accountService.resetPassword(7L, "newpass123", 1L);
+
+        assertTrue(passwordEncoder.matches("newpass123", target.getPasswordHash()));
+        assertEquals(1L, target.getUpdatedBy());
+    }
 }

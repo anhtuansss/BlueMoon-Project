@@ -1,5 +1,6 @@
 package com.bluemoon.service.impl;
 
+import com.bluemoon.dto.account.ChangePasswordRequest;
 import com.bluemoon.dto.request.LoginRequest;
 import com.bluemoon.dto.response.LoginResponse;
 import com.bluemoon.dto.response.UserInfoDto;
@@ -130,5 +131,44 @@ public class AuthServiceImpl implements AuthService {
             Date expiration = tokenProvider.getExpirationDateFromToken(token);
             tokenBlacklistService.blacklistToken(token, expiration);
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void changePassword(Long accountId, ChangePasswordRequest request) {
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new AppException(
+                        "ACCOUNT_NOT_FOUND",
+                        "Không tìm thấy thông tin tài khoản",
+                        HttpStatus.NOT_FOUND
+                ));
+
+        if (!Boolean.TRUE.equals(account.getIsActive())) {
+            throw new AppException(
+                    "ACCOUNT_LOCKED",
+                    "Tài khoản đã bị khóa hoặc ngừng hoạt động",
+                    HttpStatus.FORBIDDEN
+            );
+        }
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), account.getPasswordHash())) {
+            throw new AppException(
+                    "INVALID_CURRENT_PASSWORD",
+                    "Mật khẩu hiện tại không chính xác",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        if (passwordEncoder.matches(request.getNewPassword(), account.getPasswordHash())) {
+            throw new AppException(
+                    "PASSWORD_UNCHANGED",
+                    "Mật khẩu mới phải khác mật khẩu hiện tại",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        account.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        account.setUpdatedBy(accountId);
+        accountRepository.save(account);
     }
 }
