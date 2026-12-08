@@ -20,11 +20,11 @@ Dự án BTL môn Kỹ thuật Phần mềm: hệ thống quản lý chung cư. 
 ## Backend
 
 - Luồng: `controller` → `service` (interface) → `service/impl` → `repository`; DTO ở `dto/<module>`; lỗi nghiệp vụ ném `AppException`, xử lý chung ở `GlobalExceptionHandler`.
-- Prefix API `/api/v1`. Role: `BQT`, `NV`, `CU_DAN`. Mỗi endpoint phải khai báo phân quyền rõ và có test RBAC (mẫu `SecurityRbacTest`). Cư dân chỉ được thấy dữ liệu của chính mình.
+- Prefix API `/api/v1`. Role: `BQT`, `NV`, `RESIDENT` (cư dân). Mỗi endpoint phải khai báo phân quyền rõ và có test RBAC (mẫu `SecurityRbacTest`). Cư dân chỉ được thấy dữ liệu của chính mình.
 - Entity khớp đúng bảng trong schema. Không dùng `ddl-auto` để tự sinh/sửa bảng; muốn đổi schema phải báo cả nhóm.
 - Validate input ở DTO (`@Valid`); request sai trả 4xx, không để lỗi 500. Thao tác nhiều bước ghi DB dùng `@Transactional`. Tiền dùng `BigDecimal`.
 - Không hard-code khóa/mật khẩu. Cấu hình SePay qua biến môi trường (`SEPAY_*`); mock webhook chỉ bật ở dev (`SEPAY_MOCK_ENABLED`).
-- Chạy test: `cd backend && ./mvnw test`. Test tích hợp cần MySQL (`docker-compose.yml` ở thư mục gốc). Nếu MySQL chưa bật, các test này lỗi vì môi trường, không phải bằng chứng code đúng hay sai; nói rõ điều đó khi báo cáo.
+- Chạy test: `cd backend && ./mvnw test`. Test tích hợp cần MySQL (`docker compose up -d` ở thư mục gốc) và biến `BLUEMOON_IT_DB_PORT`, `BLUEMOON_IT_DB_PASSWORD` (lấy theo `.env`; xem chú thích trong `IntegrationTestSupport`). Thiếu biến thì phần lớn test tích hợp bị bỏ qua hoặc lỗi vì môi trường; nói rõ điều đó khi báo cáo.
 
 ## Frontend
 
@@ -36,7 +36,7 @@ Dự án BTL môn Kỹ thuật Phần mềm: hệ thống quản lý chung cư. 
 ## Trước khi báo "xong"
 
 - Test liên quan đã chạy, ghi rõ số pass/fail và test nào chưa chạy được.
-- Chức năng có UI phải được mở trên trình duyệt thử theo đúng role (BQT, NV, CU_DAN), kể cả trường hợp lỗi.
+- Chức năng có UI phải được mở trên trình duyệt thử theo đúng role (BQT, NV, RESIDENT), kể cả trường hợp lỗi.
 - Cập nhật `docs/API_CONTRACT.md` nếu thêm/đổi endpoint (và báo người dùng vì file này dùng chung).
 - Báo cáo ngắn: đã làm gì, file nào đổi, kiểm chứng bằng cách nào, còn gì chưa làm hoặc chưa kiểm chứng.
 

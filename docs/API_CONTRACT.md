@@ -277,6 +277,19 @@ Công thức:
 - Bản ghi bị hủy/đảo vẫn có thể xem trong lịch sử nhưng không cộng vào tổng hiện hành.
 - Cư dân không truy cập báo cáo toàn chung cư. Không nhận `apartmentId` client để phân quyền; lấy từ F03.
 
+### F09 — Khiếu nại
+
+| Method | Endpoint | Quyền / mô tả |
+|---|---|---|
+| POST | `/complaints` | RESIDENT; body `{ title (≤200), content (≤5000) }`; trạng thái đầu `NEW`; trả `201` |
+| GET | `/complaints?status=&keyword=&page=&size=` | BQT/NV xem tất cả; RESIDENT chỉ xem của mình; mới nhất trước |
+| GET | `/complaints/{id}` | Như trên; cư dân xem của người khác nhận `404` |
+| PATCH | `/complaints/{id}` | BQT/NV; body `{ status: IN_PROGRESS \| RESOLVED, responseContent? (≤5000) }` |
+
+- Response: `complaintId, title, content, status, createdByName, responseContent, respondedByName, respondedAt, createdAt, updatedAt`.
+- Không quay lại `NEW` (`422 INVALID_COMPLAINT_STATUS`). Đóng `RESOLVED` phải có phản hồi (`422 COMPLAINT_RESPONSE_REQUIRED`). Đã `RESOLVED` thì không sửa được (`409 COMPLAINT_ALREADY_RESOLVED`).
+- Một khiếu nại chỉ có một phản hồi; gửi phản hồi mới sẽ thay phản hồi cũ. Không có API xóa.
+
 ## 5. Sở hữu dữ liệu và service nội bộ
 
 | Chủ sở hữu | Bảng | Module được phép ghi |
