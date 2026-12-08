@@ -31,3 +31,8 @@ export const notices = [
 export const issues = [
   ['PA-101', 'Rò rỉ nước tại hành lang tầng 3', 'P0305', '25/10/2026', 'Mới'], ['PA-100', 'Đèn chiếu sáng bãi xe hỏng', 'P0102', '23/10/2026', 'Đang xử lý'], ['PA-099', 'Tiếng ồn sau 22 giờ', 'P0507', '20/10/2026', 'Đã xử lý'], ['PA-098', 'Cập nhật thẻ xe tháng 10', 'P0203', '18/10/2026', 'Đã xử lý'],
 ].map(([id, title, apartment, date, status]) => ({ id, title, apartment, date, status }))
+
+// Đơn vị: triệu đồng. T9, T10 khớp tổng của `fees`; T5–T8 là số mẫu.
+export const monthlyTotals = [
+  ['T5', 92.8, 84.1], ['T6', 92.8, 81.4], ['T7', 92.8, 78.9], ['T8', 92.8, 74.2], ['T9', 92.8, 69.5], ['T10', 92.8, 45.9],
+].map(([period, due, paid]) => ({ period, due, paid }))

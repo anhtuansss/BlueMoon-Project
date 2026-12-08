@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
+import { ArrowLeftRight, Bell, Building2, Calendar, ChartColumn, Check, Circle, CircleAlert, Eye, House, Inbox, ListFilter, LogOut, Menu, MessageSquare, Pencil, Plus, ReceiptText, Search, Users, Wallet, X } from 'lucide-react'
 
 const tone = { ok: 'bg-ok-soft text-ok', warn: 'bg-warn-soft text-warn', bad: 'bg-bad-soft text-bad', info: 'bg-soft text-soft-ink', neutral: 'bg-slate-100 text-slate-600' }
 
+const icons = { home: House, building: Building2, users: Users, move: ArrowLeftRight, receipt: ReceiptText, wallet: Wallet, chart: ChartColumn, bell: Bell, message: MessageSquare, plus: Plus, search: Search, edit: Pencil, eye: Eye, close: X, check: Check, menu: Menu, logout: LogOut, filter: ListFilter, alert: CircleAlert, calendar: Calendar, inbox: Inbox }
+
 export function Icon({ name, className = '' }) {
-  const glyph = { home: '⌂', building: '▥', users: '♙', move: '↔', receipt: '▤', wallet: '◫', chart: '▥', bell: '♧', message: '◉', plus: '+', search: '⌕', edit: '✎', eye: '◌', close: '×', check: '✓', menu: '☰', logout: '↪', filter: '≡', alert: '!', calendar: '□' }
-  return <span aria-hidden className={`inline-flex shrink-0 items-center justify-center font-bold ${className}`}>{glyph[name] ?? '•'}</span>
+  const Glyph = icons[name] ?? Circle
+  return <span aria-hidden className={`inline-flex shrink-0 items-center justify-center ${className}`}><Glyph size="1.1em" /></span>
 }
 
 export function Button({ variant = 'primary', size = 'md', children, className = '', ...props }) {
@@ -18,7 +21,7 @@ export function Card({ title, action, children, className = '' }) {
 
 export function Badge({ value, children }) { const text = value ?? String(children); const t = /đã|hoàn thành|hoạt động|đã xử lý/i.test(text) ? 'ok' : /quá|lỗi|từ chối|khẩn/i.test(text) ? 'bad' : /chờ|mới|tạm/i.test(text) ? 'warn' : 'info'; return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${tone[t]}`}>{text}</span> }
 export function Alert({ tone: t = 'info', title, children }) { return <div className={`rounded-ui p-3 text-sm ${tone[t]}`}><b className="block">{title}</b>{children && <p className="mt-1 opacity-90">{children}</p>}</div> }
-export function EmptyState({ title = 'Chưa có dữ liệu', text = 'Dữ liệu sẽ xuất hiện tại đây khi được cập nhật.' }) { return <div className="p-10 text-center"><div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-soft text-xl text-soft-ink">◌</div><h3 className="font-bold">{title}</h3><p className="mt-1 text-sm text-mute">{text}</p></div> }
+export function EmptyState({ title = 'Chưa có dữ liệu', text = 'Dữ liệu sẽ xuất hiện tại đây khi được cập nhật.' }) { return <div className="p-10 text-center"><div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-soft text-xl text-soft-ink"><Icon name="inbox" /></div><h3 className="font-bold">{title}</h3><p className="mt-1 text-sm text-mute">{text}</p></div> }
 
 export function PageHeader({ title, description, actions }) { return <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><h1 className="text-2xl font-extrabold tracking-tight text-ink sm:text-[26px]">{title}</h1><p className="mt-1 text-sm text-mute">{description}</p></div>{actions && <div className="flex flex-wrap gap-2">{actions}</div>}</div> }
 export function Kpi({ label, value, caption, icon = 'chart' }) { return <Card className="p-4"><div className="flex items-start justify-between"><div><p className="text-sm text-mute">{label}</p><p className="mt-2 text-xl font-extrabold tabular-nums">{value}</p><p className="mt-1 text-xs text-mute">{caption}</p></div><span className="flex size-10 items-center justify-center rounded-ui bg-soft text-lg text-soft-ink"><Icon name={icon} /></span></div></Card> }

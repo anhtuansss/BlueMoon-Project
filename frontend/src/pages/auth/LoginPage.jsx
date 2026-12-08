@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Alert, Button, Field, inputClass } from '../../components/ui';
+import { Alert, Button, Field, Icon, inputClass } from '../../components/ui';
 import { authService } from '../../services/authService';
 
 /**
@@ -39,7 +39,7 @@ export function LoginPage() {
     <main className="grid min-h-screen bg-canvas lg:grid-cols-2">
       <section className="hidden bg-primary p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="flex items-center gap-3">
-          <span className="flex size-11 items-center justify-center rounded-ui bg-white/15 text-2xl">▥</span>
+          <span className="flex size-11 items-center justify-center rounded-ui bg-white/15 text-2xl"><Icon name="building" /></span>
           <span>
             <b className="block text-xl">BlueMoon</b>
             <small className="text-white/75">Quản lý chung cư</small>
