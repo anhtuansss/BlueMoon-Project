@@ -97,6 +97,15 @@ class ApartmentServiceImplTest {
     }
 
     @Test
+    void internalCallWithoutViewerListsEveryApartment() {
+        when(apartmentRepository.search(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of()));
+
+        service.getApartments(null, null, null, 0, 100);
+
+        verify(apartmentRepository).search(isNull(), eq(""), isNull(), any(Pageable.class));
+    }
+
+    @Test
     void duplicateApartmentNumberIsRejected() {
         when(apartmentRepository.existsByApartmentNumber("A-101")).thenReturn(true);
 

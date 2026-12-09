@@ -1,14 +1,17 @@
-const format = (value) => value.toLocaleString('vi-VN', { maximumFractionDigits: 1 })
+const format = (value) => value.toLocaleString('vi-VN', { maximumFractionDigits: 2 })
 const ticks = [4, 3, 2, 1, 0]
 
 /** Biểu đồ cột phải thu / đã thu theo kỳ. data: [{ period, due, paid }], đơn vị triệu đồng. */
 export function BarChart({ data }) {
-  const step = Math.ceil(Math.max(...data.map((d) => d.due)) / 4 / 5) * 5
+  // Bước chia tự co theo số liệu (vài trăm nghìn hay vài trăm triệu đều thấy rõ cột)
+  const raw = Math.max(...data.map((d) => d.due)) / 4
+  const magnitude = 10 ** Math.floor(Math.log10(raw))
+  const step = Math.ceil(raw / magnitude) * magnitude
   const height = (value) => ({ height: `${(value / (step * 4)) * 100}%` })
   return <figure className="px-4 pt-3 pb-4 text-xs text-mute">
     <p className="mb-3">Triệu đồng</p>
     <div className="flex gap-2">
-      <div className="flex h-48 flex-col justify-between text-right tabular-nums">{ticks.map((i) => <span key={i} className="h-0 -translate-y-2">{step * i}</span>)}</div>
+      <div className="flex h-48 flex-col justify-between text-right tabular-nums">{ticks.map((i) => <span key={i} className="h-0 -translate-y-2">{format(step * i)}</span>)}</div>
       <div className="relative flex-1">
         <div className="absolute inset-x-0 top-0 flex h-48 flex-col justify-between">{ticks.map((i) => <i key={i} className="h-px bg-line/70" />)}</div>
         <div className="relative flex">
