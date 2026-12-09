@@ -1,17 +1,23 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { Alert, Button, Field, inputClass } from '../../components/ui';
 import { authService } from '../../services/authService';
 
 /**
  * Trang Đăng nhập (Thành viên 1 - Nguyên - F01).
+ * Hỗ trợ ghi nhớ phiên và chuyển hướng theo vai trò (BQT/NV -> /dashboard, RESIDENT -> /resident-portal).
  */
 export function LoginPage() {
-  const [user, setUser] = useState('bqt.nguyenvan');
-  const [password, setPassword] = useState('bluemoon26');
+  const [user, setUser] = useState(() => authService.getRememberedUsername());
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+
+  if (authService.isAuthenticated()) {
+    return <Navigate to={authService.getHomeRoute()} replace />;
+  }
 
   const submit = async (e) => {
     e.preventDefault();
@@ -25,9 +31,8 @@ export function LoginPage() {
     try {
       setLoading(true);
       setError('');
-      // TODO [Nguyên - Week 1]: Hoàn thiện xử lý đăng nhập, ghi nhớ phiên và chuyển hướng theo vai trò (BQT/NV -> /dashboard, CU_DAN -> /resident-portal)
-      await authService.login(user.trim(), password);
-      navigate('/dashboard');
+      const data = await authService.login(user.trim(), password, rememberMe);
+      navigate(authService.getHomeRoute(data?.role), { replace: true });
     } catch (err) {
       setError(err.message || 'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.');
     } finally {
@@ -48,7 +53,9 @@ export function LoginPage() {
         <div className="max-w-lg">
           <p className="mb-4 text-sm font-semibold text-white/70">BLUE MOON APARTMENT</p>
           <h1 className="text-5xl leading-tight font-extrabold tracking-tight">Quản lý khoản thu minh bạch, rõ ràng.</h1>
-          <p className="mt-5 max-w-md text-lg leading-8 text-white/80">Một không gian làm việc thống nhất cho ban quản trị và cư dân chung cư.</p>
+          <p className="mt-5 max-w-md text-lg leading-8 text-white/80">
+            Một không gian làm việc thống nhất cho ban quản trị và cư dân chung cư.
+          </p>
         </div>
         <p className="text-sm text-white/60">© 2026 BlueMoon Apartment Management</p>
       </section>
@@ -79,12 +86,19 @@ export function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 type="password"
                 className={inputClass}
+                placeholder="Nhập mật khẩu"
                 autoComplete="current-password"
                 disabled={loading}
               />
             </Field>
-            <label className="flex items-center gap-2 text-sm text-mute">
-              <input type="checkbox" defaultChecked className="accent-primary" />
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-mute">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="accent-primary"
+                disabled={loading}
+              />
               Ghi nhớ đăng nhập
             </label>
             <Button type="submit" className="w-full" disabled={loading}>
@@ -96,4 +110,5 @@ export function LoginPage() {
     </main>
   );
 }
+
 export default LoginPage;

@@ -1,5 +1,6 @@
 package com.bluemoon.service;
 
+import com.bluemoon.dto.account.ChangePasswordRequest;
 import com.bluemoon.dto.request.LoginRequest;
 import com.bluemoon.dto.response.LoginResponse;
 import com.bluemoon.dto.response.UserInfoDto;
@@ -22,6 +23,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -188,5 +192,43 @@ class AuthServiceTest {
         assertEquals("Lê Thị Hoa", userInfo.getFullName());
         assertEquals("hoa@bluemoon.vn", userInfo.getEmail());
         assertEquals("0903334445", userInfo.getPhone());
+    }
+
+    @Test
+    void changePassword_shouldValidateCurrentPasswordAndEncodeNewPassword() {
+        Account account = new Account();
+        account.setAccountId(4L);
+        account.setUsername("resident.hoa");
+        account.setPasswordHash(passwordEncoder.encode("bluemoon26"));
+        account.setRole(AccountRole.RESIDENT);
+        account.setIsActive(true);
+
+        when(accountRepository.findById(4L)).thenReturn(Optional.of(account));
+        when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ChangePasswordRequest wrongCurrent = new ChangePasswordRequest();
+        wrongCurrent.setCurrentPassword("wrongpass");
+        wrongCurrent.setNewPassword("newpass26");
+
+        AppException wrongEx = assertThrows(AppException.class, () ->
+                authService.changePassword(4L, wrongCurrent));
+        assertEquals("INVALID_CURRENT_PASSWORD", wrongEx.getErrorCode());
+        verify(accountRepository, never()).save(any(Account.class));
+
+        ChangePasswordRequest samePass = new ChangePasswordRequest();
+        samePass.setCurrentPassword("bluemoon26");
+        samePass.setNewPassword("bluemoon26");
+
+        AppException sameEx = assertThrows(AppException.class, () ->
+                authService.changePassword(4L, samePass));
+        assertEquals("PASSWORD_UNCHANGED", sameEx.getErrorCode());
+
+        ChangePasswordRequest valid = new ChangePasswordRequest();
+        valid.setCurrentPassword("bluemoon26");
+        valid.setNewPassword("newpass26");
+
+        authService.changePassword(4L, valid);
+        assertTrue(passwordEncoder.matches("newpass26", account.getPasswordHash()));
+        assertEquals(4L, account.getUpdatedBy());
     }
 }
