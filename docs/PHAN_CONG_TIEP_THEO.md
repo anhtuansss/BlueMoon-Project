@@ -8,7 +8,7 @@
 
 - Stack: Spring Boot (Maven, `backend/`), React + Vite (`frontend/`), MySQL. Schema chuẩn: `database/BlueMoonV1_schema_revised_3.sql`, seed demo: `database/seed/demo_seed.sql`.
 - Làm việc trên nhánh tạo từ `main` mới nhất (`git pull` trước). Không làm trên `feature/payment` cũ. Không push thẳng `main`, tạo PR.
-- API prefix `/api/v1`. Role: `BQT` (ban quản trị), `NV` (nhân viên), `CU_DAN` (cư dân). Mọi endpoint mới phải có phân quyền rõ ràng và test RBAC (xem `SecurityRbacTest`).
+- API prefix `/api/v1`. Role: `BQT` (ban quản trị), `NV` (nhân viên), `RESIDENT` (cư dân). Mọi endpoint mới phải có phân quyền rõ ràng và test RBAC (xem `SecurityRbacTest`).
 - Backend theo mẫu hiện có: `controller` → `service` (interface) → `service/impl` → `repository`, DTO trong `dto/<module>`, lỗi qua `AppException` và `GlobalExceptionHandler`. Entity phải khớp đúng bảng trong schema (không đổi schema nếu chưa báo cả nhóm).
 - Frontend: gọi API qua `frontend/src/services/*` (xem `apiClient.js`, `paymentService.js` làm mẫu). Không dùng `data/mock.js` cho phần đã có API. Dùng component trong `components/ui`.
 - Mỗi task xong phải có: test backend (unit/web test, test tích hợp nếu đụng DB), build frontend không lỗi, tự chạy thử trên trình duyệt theo role liên quan.
@@ -24,10 +24,10 @@
 | F03 Hộ gia đình & cư dân | Thành | Xong code, test DB chưa kiểm chứng | Như trên |
 | F04 Biến động cư trú | Thành | Xong code, test DB chưa kiểm chứng | Như trên |
 | F05 Khoản thu & đóng góp | Long | Một phần | Backend đủ. `FeesPage` còn mock, chưa nối API |
-| F06 Thu tiền & QR (SePay) | Tuấn | Xong code, QA lại một phần | Test tích hợp thanh toán đang lỗi do MySQL; QA lại QR/tiền mặt/đảo phiếu; webhook SePay thật chưa test (mới có mock) |
+| F06 Thu tiền & QR (SePay) | Tuấn | Xong (2026-12-08: test MySQL pass, QA QR/tiền mặt/đảo phiếu) | Webhook SePay thật chưa test (mới có mock) |
 | F07 Tra cứu & thống kê | Long | Một phần | Mới có `FinancialSummaryCalculator`. Chưa có API thống kê/tra cứu; `DashboardPage`, `ReportsPage` còn mock |
 | F08 Thông báo | Nguyên | Chưa làm | Bảng `Notification`, `NotificationSetting` có trong schema; chưa có entity/API/UI; `NoticesPage` mock |
-| F09 Khiếu nại | Tuấn | Chưa làm | Bảng `Complaint` có trong schema; chưa có entity/API/UI; `IssuesPage` mock |
+| F09 Khiếu nại | Tuấn | Xong (2026-12-08, nhánh `feature/F09-complaint`, chờ merge) | U1–U4 đã làm; 176/176 test pass |
 
 ## 2. Phân công
 
@@ -36,7 +36,7 @@
 | # | Task | Ưu tiên | Bàn giao |
 |---|---|---|---|
 | N1 | API quản lý tài khoản (tạo, khóa/mở, reset/đổi mật khẩu, gán role) + màn hình quản trị (chỉ BQT) | MUST | Controller + UI + test RBAC |
-| N2 | `LoginPage`: redirect theo role (BQT/NV → `/dashboard`, CU_DAN → trang cư dân), ghi nhớ phiên | MUST | Đăng nhập đúng cho 3 role |
+| N2 | `LoginPage`: redirect theo role (BQT/NV → `/dashboard`, RESIDENT → trang cư dân), ghi nhớ phiên | MUST | Đăng nhập đúng cho 3 role |
 | N3 | F08: entity, repository, service, API (BQT/NV gửi thông báo, cư dân xem, đánh dấu đã đọc, cài đặt nhận thông báo) | MUST | API + test |
 | N4 | Nối `NoticesPage` vào API F08 | MUST | Trang hết mock, hiển thị theo role |
 
@@ -72,7 +72,7 @@ Phụ thuộc: T3 chờ Long chốt hợp đồng API F07 (L2).
 1. Mọi người pull `main`, tạo nhánh mới, bật MySQL bằng Docker.
 2. Làm song song: Nguyên (N1–N4), Thành (T1–T2), Long (L1–L2), Tuấn (U1–U3). Long chốt API F07 sớm để Thành làm T3.
 3. Merge vào `main` theo thứ tự: Nguyên → Long → Tuấn → Thành. Sau mỗi lần merge chạy `mvn test` (backend) và `npm run build` (frontend).
-4. Cuối cùng cả nhóm QA toàn hệ thống theo 3 role (BQT, NV, CU_DAN) rồi chốt bản nộp.
+4. Cuối cùng cả nhóm QA toàn hệ thống theo 3 role (BQT, NV, RESIDENT) rồi chốt bản nộp.
 
 ## 4. Mẫu prompt khi dùng AI để code
 

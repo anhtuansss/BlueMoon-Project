@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Card, EmptyState, inputClass, Modal } from '../../components/ui'
+import { Alert, Button, Card, EmptyState, Icon, inputClass, Modal } from '../../components/ui'
 import { changeEndText, changeTypeLabels, dateText, useAsync, useDebounced } from './listUtils'
 
 export function LoadingState() {
@@ -7,7 +7,7 @@ export function LoadingState() {
 }
 
 export function ErrorState({ message, onRetry }) {
-  return <div className="space-y-3 p-4"><Alert tone="bad" title="Không tải được dữ liệu">{message}</Alert><Button size="sm" variant="secondary" onClick={onRetry}>Thử lại</Button></div>
+  return <div role="alert" className="p-8 text-center"><div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-bad-soft text-xl text-bad"><Icon name="alert" /></div><h3 className="font-bold">Không tải được dữ liệu</h3><p className="mt-1 mb-4 text-sm text-mute">{message}</p><Button size="sm" variant="secondary" onClick={onRetry}>Thử lại</Button></div>
 }
 
 /** Hộp thoại chứa biểu mẫu dùng với useSubmit. */

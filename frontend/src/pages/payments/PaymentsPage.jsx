@@ -336,11 +336,11 @@ export function PaymentsPage() {
         referenceCode: mockContent,
       });
 
-      show('Đã gửi Mock Webhook! Hệ thống đã đối soát tự động.');
+      show('Đã gửi giao dịch thử. Hệ thống đã đối soát tự động.');
       setMockModalOpen(false);
       await loadData();
     } catch (err) {
-      setMockError(err.message || 'Gửi mock webhook thất bại.');
+      setMockError(err.message || 'Gửi giao dịch thử thất bại.');
     } finally {
       setSubmitting(false);
     }
@@ -353,23 +353,33 @@ export function PaymentsPage() {
         description={
           isResidentView
             ? 'Quét mã VietQR để thanh toán phí căn hộ hoặc tra cứu lịch sử nộp tiền.'
-            : 'Thu tiền mặt, quản lý yêu cầu QR và đối soát tự động qua SePay IPN Webhook.'
+            : 'Thu tiền mặt, thu qua mã QR và tự động đối soát chuyển khoản.'
         }
         actions={
-          <div className="flex flex-wrap gap-2">
-            {!isResidentView && (
-              <Button variant="secondary" onClick={() => handleOpenMockModal(null)}>
-                Giả lập SePay (Mock Webhook)
-              </Button>
-            )}
-            {!isResident && (
-              <Button variant="secondary" onClick={() => setIsResidentView(!isResidentView)}>
-                {isResidentView ? 'Chuyển sang chế độ Thu ngân' : 'Xem góc nhìn Cư dân'}
-              </Button>
-            )}
+          <div className="flex gap-2">
             <Button variant="secondary" onClick={loadData} disabled={loading}>
               Làm mới
             </Button>
+            {!isResident && (
+              <details className="relative">
+                <summary className="flex h-10 cursor-pointer list-none items-center rounded-ui border border-line bg-surface px-4 text-sm font-semibold hover:bg-canvas">
+                  Tùy chọn ▾
+                </summary>
+                <div
+                  className="absolute left-0 z-10 mt-1 flex w-56 flex-col rounded-ui border border-line bg-surface p-1 shadow-lg sm:right-0 sm:left-auto"
+                  onClick={(e) => e.currentTarget.parentElement.removeAttribute('open')}
+                >
+                  <Button variant="ghost" className="justify-start" onClick={() => setIsResidentView(!isResidentView)}>
+                    {isResidentView ? 'Chuyển sang chế độ Thu ngân' : 'Xem góc nhìn Cư dân'}
+                  </Button>
+                  {!isResidentView && (
+                    <Button variant="ghost" className="justify-start" onClick={() => handleOpenMockModal(null)}>
+                      Giả lập chuyển khoản
+                    </Button>
+                  )}
+                </div>
+              </details>
+            )}
           </div>
         }
       />
@@ -399,7 +409,7 @@ export function PaymentsPage() {
               activeTab === 'sepay' ? 'bg-primary text-white' : 'text-mute hover:bg-soft'
             }`}
           >
-            Biến động ngân hàng SePay ({bankTransactions.length})
+            Giao dịch ngân hàng ({bankTransactions.length})
           </button>
         )}
       </div>
@@ -451,9 +461,9 @@ export function PaymentsPage() {
                     <th className="px-4 py-3">Mã</th>
                     <th className="px-4 py-3">Căn hộ</th>
                     <th className="px-4 py-3">Khoản thu</th>
-                    <th className="px-4 py-3">Diện tích</th>
-                    <th className="px-4 py-3">Đơn giá</th>
-                    <th className="px-4 py-3">Số tiền</th>
+                    <th className="px-4 py-3 text-right">Diện tích</th>
+                    <th className="px-4 py-3 text-right">Đơn giá</th>
+                    <th className="px-4 py-3 text-right">Số tiền</th>
                     <th className="px-4 py-3">Trạng thái</th>
                     <th className="px-4 py-3 text-right">Thao tác</th>
                   </tr>
@@ -467,9 +477,9 @@ export function PaymentsPage() {
                         <div className="font-semibold">{item.campaignTitle || item.feeTypeName}</div>
                         <div className="text-xs text-mute">{item.feeTypeName}</div>
                       </td>
-                      <td className="px-4 py-3">{item.areaSnapshot} m²</td>
-                      <td className="px-4 py-3">{formatCurrency(item.unitPriceSnapshot)}/m²</td>
-                      <td className="px-4 py-3 font-extrabold text-ink">{formatCurrency(item.amountDue)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{item.areaSnapshot} m²</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(item.unitPriceSnapshot)}/m²</td>
+                      <td className="px-4 py-3 text-right font-extrabold text-ink tabular-nums">{formatCurrency(item.amountDue)}</td>
                       <td className="px-4 py-3">
                         <Badge value={item.paymentStatus === 'PAID' ? 'Đã nộp' : item.paymentStatus === 'OVERDUE' ? 'Quá hạn' : item.paymentStatus === 'CANCELLED' ? 'Đã hủy' : 'Chưa nộp'} />
                       </td>
@@ -524,7 +534,7 @@ export function PaymentsPage() {
                     <th className="px-4 py-3">Mã phiếu</th>
                     <th className="px-4 py-3">Căn hộ</th>
                     <th className="px-4 py-3">Khoản thu / Chiến dịch</th>
-                    <th className="px-4 py-3">Số tiền</th>
+                    <th className="px-4 py-3 text-right">Số tiền</th>
                     <th className="px-4 py-3">Phương thức</th>
                     <th className="px-4 py-3">Thời gian nộp</th>
                     <th className="px-4 py-3">Trạng thái</th>
@@ -537,7 +547,7 @@ export function PaymentsPage() {
                       <td className="px-4 py-3 font-bold text-primary">PT-{String(p.id).padStart(5, '0')}</td>
                       <td className="px-4 py-3 font-semibold">{p.apartmentNumber || `CH-${p.apartmentId}`}</td>
                       <td className="px-4 py-3">{p.campaignTitle || 'Phí quản lý & dịch vụ'}</td>
-                      <td className="px-4 py-3 font-extrabold text-ink">{formatCurrency(p.amount)}</td>
+                      <td className="px-4 py-3 text-right font-extrabold text-ink tabular-nums">{formatCurrency(p.amount)}</td>
                       <td className="px-4 py-3">
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                           {p.paymentMethod === 'CASH' && 'Tiền mặt'}
@@ -587,7 +597,7 @@ export function PaymentsPage() {
                 <thead className="bg-canvas text-xs uppercase text-mute">
                   <tr>
                     <th className="px-4 py-3">Mã GD SePay</th>
-                    <th className="px-4 py-3">Số tiền</th>
+                    <th className="px-4 py-3 text-right">Số tiền</th>
                     <th className="px-4 py-3">Hướng</th>
                     <th className="px-4 py-3">Nội dung chuyển khoản</th>
                     <th className="px-4 py-3">Thời gian</th>
@@ -599,7 +609,7 @@ export function PaymentsPage() {
                   {filteredBankTransactions.map((tx) => (
                     <tr key={tx.id} className="border-t border-line hover:bg-canvas/50 transition">
                       <td className="px-4 py-3 font-semibold text-primary">{tx.externalTransactionId}</td>
-                      <td className="px-4 py-3 font-bold text-ink">{formatCurrency(tx.amount)}</td>
+                      <td className="px-4 py-3 text-right font-bold text-ink tabular-nums">{formatCurrency(tx.amount)}</td>
                       <td className="px-4 py-3 font-semibold text-ok">TIỀN VÀO</td>
                       <td className="px-4 py-3 max-w-xs truncate" title={tx.content}>
                         {tx.content}
@@ -878,7 +888,7 @@ export function PaymentsPage() {
       {/* MODAL GIẢ LẬP MOCK WEBHOOK ĐỘC LẬP */}
       <Modal
         open={mockModalOpen}
-        title="Giả lập biến động số dư SePay (Mock Webhook)"
+        title="Giả lập chuyển khoản (demo)"
         onClose={() => !submitting && setMockModalOpen(false)}
       >
         <form onSubmit={handleSendMockWebhook} className="space-y-4">
@@ -925,7 +935,7 @@ export function PaymentsPage() {
               Hủy
             </Button>
             <Button type="submit" variant="primary" disabled={submitting}>
-              {submitting ? 'Đang gửi webhook...' : 'Gửi Webhook'}
+              {submitting ? 'Đang gửi...' : 'Gửi giao dịch'}
             </Button>
           </div>
         </form>

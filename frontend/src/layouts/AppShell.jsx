@@ -69,7 +69,7 @@ export function AppShell() {
     role === 'RESIDENT'
       ? residentNavigation
       : role === 'BQT'
-        ? [...staffNavigation, ['accounts', 'Tài khoản', 'users']]
+        ? [...staffNavigation, ['Hệ thống', [['accounts', 'Tài khoản', 'users']]]]
         : staffNavigation;
 
   useEffect(() => {
@@ -131,7 +131,7 @@ export function AppShell() {
       >
         <div className="flex h-[72px] items-center gap-3 px-5">
           <span className="flex size-10 items-center justify-center rounded-ui bg-primary text-xl text-white">
-            ▥
+            <Icon name="building" />
           </span>
           <span>
             <b className="block text-lg tracking-tight">BlueMoon</b>
@@ -139,7 +139,12 @@ export function AppShell() {
           </span>
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2" aria-label="Điều hướng chính">
-          {navigation.map(([path, text, icon]) => item(path, text, icon))}
+          {navigation.map(([group, items]) => (
+            <div key={group} className="space-y-1">
+              {group && <p className="px-3 pt-4 pb-1 text-[11px] font-bold tracking-wider text-mute uppercase">{group}</p>}
+              {items.map(([path, text, icon]) => item(path, text, icon))}
+            </div>
+          ))}
         </nav>
         <div className="border-t border-line p-3">
           <div className="flex items-center gap-3 p-2">
@@ -174,12 +179,6 @@ export function AppShell() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="hidden w-64 sm:block">
-              <div className="flex h-10 items-center gap-2 rounded-ui border border-line px-3 text-sm text-mute">
-                <Icon name="search" />
-                Tìm nhanh...
-              </div>
-            </div>
             <button
               type="button"
               onClick={() => navigate('/notices')}
