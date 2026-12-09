@@ -121,18 +121,17 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
         CollectionCampaign campaign = collectionCampaignRepository.findById(obligation.getCampaignId())
                 .orElse(null);
 
-        FeeObligation.PaymentStatus nextStatus;
+        FeeObligation.PaymentStatus storedStatus;
         if (campaign != null && campaign.getStatus() == CollectionCampaign.CampaignStatus.CANCELLED) {
-            nextStatus = FeeObligation.PaymentStatus.CANCELLED;
-        } else if (campaign != null && campaign.getDueDate() != null && LocalDate.now().isAfter(campaign.getDueDate())) {
-            nextStatus = FeeObligation.PaymentStatus.OVERDUE;
+            storedStatus = FeeObligation.PaymentStatus.CANCELLED;
         } else {
-            nextStatus = FeeObligation.PaymentStatus.UNPAID;
+            // Không lưu cứng OVERDUE xuống DB (tương thích schema revised_5 / v_fee_obligation); OVERDUE được suy diễn động.
+            storedStatus = FeeObligation.PaymentStatus.UNPAID;
         }
 
-        obligation.setPaymentStatus(nextStatus);
+        obligation.setPaymentStatus(storedStatus);
         feeObligationRepository.save(obligation);
-        return nextStatus;
+        return effectiveStatus(obligation, campaign);
     }
 
     @Override

@@ -256,22 +256,106 @@ Số tiền thực nhận phải `> 0`; tạo Payment với `donationCampaignId`
 
 | Method | Endpoint | Quyền/nội dung |
 |---|---|---|
-| GET | `/reports/dashboard` | BQT/NV; KPI tổng quan |
-| GET | `/reports/mandatory-fees/summary` | BQT/NV; tổng phải thu/đã thu/còn phải thu |
-| GET | `/reports/mandatory-fees/obligations` | BQT/NV; danh sách nghĩa vụ và trạng thái |
-| GET | `/reports/payments` | BQT/NV; lịch sử giao dịch, lọc theo căn hộ/khoản thu/phương thức/thời gian |
-| GET | `/reports/donations/summary` | BQT/NV; tổng nhận và số căn hộ tham gia |
-| GET | `/reports/donations/{id}/payments` | BQT/NV; chi tiết đóng góp |
-| GET | `/me/financial-summary` | RESIDENT; căn hộ hiện tại |
-| GET | `/me/fee-obligations` | RESIDENT; nghĩa vụ căn hộ hiện tại |
-| GET | `/me/payments` | RESIDENT; lịch sử thanh toán căn hộ hiện tại |
-| GET | `/me/donations` | RESIDENT; lịch sử đóng góp căn hộ hiện tại |
+| GET | `/reports/dashboard` | BQT/NV; KPI tổng quan, biểu đồ thu theo kỳ và đợt thu gần đây |
+| GET | `/reports/mandatory-fees/summary` | BQT/NV; tổng phải thu/đã thu/còn phải thu kèm nhóm theo kỳ, đợt thu, căn hộ |
+| GET | `/reports/mandatory-fees/obligations` | BQT/NV; tra cứu phân trang danh sách nghĩa vụ phí có bộ lọc |
+| GET | `/reports/payments` | BQT/NV; lịch sử giao dịch phân trang, lọc theo căn hộ/khoản thu/phương thức/trạng thái/thời gian |
+| GET | `/reports/donations/summary` | BQT/NV; tổng nhận và số căn hộ tham gia theo đợt đóng góp |
+| GET | `/reports/donations/{id}/payments` | BQT/NV; lịch sử đóng góp phân trang của một đợt |
+| GET | `/me/financial-summary` | RESIDENT; tổng quan tài chính căn hộ hiện tại |
+| GET | `/me/fee-obligations` | RESIDENT; danh sách nghĩa vụ căn hộ hiện tại (phân trang + lọc) |
+| GET | `/me/payments` | RESIDENT; lịch sử thanh toán căn hộ hiện tại (phân trang + lọc) |
+| GET | `/me/donations` | RESIDENT; lịch sử đóng góp căn hộ hiện tại (phân trang + lọc) |
 
-Công thức:
+**Chi tiết tham số & cấu trúc Response F07 (đã chốt cho UI `DashboardPage` / `ReportsPage`):**
+
+1. **`GET /reports/dashboard`** (`BQT`, `NV`)
+   - Query tùy chọn: `feePeriod` (`YYYY-MM`, lọc KPI phí bắt buộc theo kỳ nếu truyền).
+   - `data`:
+     ```json
+     {
+       "totalApartments": 96,
+       "activeApartments": 92,
+       "inactiveApartments": 4,
+       "totalResidents": 312,
+       "openCampaignCount": 2,
+       "activeDonationCampaignCount": 1,
+       "mandatorySummary": {
+         "totalDue": 92800000,
+         "totalCollected": 45900000,
+         "outstanding": 46900000,
+         "collectionRate": 49.46,
+         "paidCount": 45,
+         "unpaidCount": 37,
+         "overdueCount": 10,
+         "cancelledCount": 0
+       },
+       "donationTotalReceived": 15000000,
+       "donationParticipantCount": 28,
+       "byPeriod": [
+         {
+           "feePeriod": "2026-10",
+           "campaignCount": 2,
+           "totalDue": 92800000,
+           "totalCollected": 45900000,
+           "outstanding": 46900000,
+           "collectionRate": 49.46
+         }
+       ],
+       "recentCampaigns": [
+         {
+           "campaignId": "1",
+           "campaignName": "Phí quản lý tháng 10/2026",
+           "feeTypeId": "2",
+           "feeTypeName": "Phí quản lý",
+           "feePeriod": "2026-10",
+           "dueDate": "2026-10-31",
+           "status": "ACTIVE",
+           "totalDue": 64400000,
+           "totalCollected": 32200000,
+           "outstanding": 32200000,
+           "collectionRate": 50.00,
+           "paidCount": 46,
+           "unpaidCount": 46,
+           "overdueCount": 0
+         }
+       ]
+     }
+     ```
+
+2. **`GET /reports/mandatory-fees/summary`** (`BQT`, `NV`)
+   - Query tùy chọn: `feePeriod` (`YYYY-MM`), `feeTypeId`, `campaignId`, `apartmentId`, `campaignStatus` (`DRAFT`, `ACTIVE`, `CLOSED`, `CANCELLED`).
+   - `data`: gồm các trường tổng hợp (`totalDue`, `totalCollected`, `outstanding`, `collectionRate`, `paidCount`, `unpaidCount`, `overdueCount`, `cancelledCount`) và 3 danh sách chi tiết:
+     - `byPeriod`: `[{ feePeriod, campaignCount, totalDue, totalCollected, outstanding, collectionRate }]` (sắp tăng dần theo `feePeriod`).
+     - `byCampaign`: `[{ campaignId, campaignName, feeTypeId, feeTypeName, feePeriod, dueDate, status, totalDue, totalCollected, outstanding, collectionRate, paidCount, unpaidCount, overdueCount }]` (mới nhất trước).
+     - `byApartment`: `[{ apartmentId, apartmentNumber, totalDue, totalCollected, outstanding, paidCount, unpaidCount, overdueCount }]` (sắp theo `apartmentNumber`).
+
+3. **`GET /reports/mandatory-fees/obligations`** (`BQT`, `NV`)
+   - Query tùy chọn: `feePeriod`, `feeTypeId`, `campaignId`, `apartmentId`, `paymentStatus` (`UNPAID`, `PAID`, `OVERDUE`, `CANCELLED`), `keyword` (tìm theo mã căn hộ / tên đợt thu / loại phí), `page=0`, `size=20` (tối đa `100`).
+   - `data`: `PageResponse` (`items`, `page`, `size`, `totalElements`, `totalPages`); mỗi phần tử gồm `{ id, campaignId, campaignTitle, feeTypeId, feeTypeName, feePeriod, apartmentId, apartmentNumber, areaSnapshot, unitPriceSnapshot, amountDue, paidAmount, outstandingAmount, dueDate, paymentStatus, paidAt, createdAt }`.
+
+4. **`GET /reports/payments`** (`BQT`, `NV`)
+   - Query tùy chọn: `apartmentId`, `campaignId`, `feeTypeId`, `feePeriod`, `donationCampaignId`, `paymentType` (`MANDATORY` | `DONATION`), `paymentMethod` (`CASH` | `BANK_TRANSFER` | `QR`), `paymentStatus` (`CONFIRMED` | `REVERSED`), `fromDate` (`YYYY-MM-DD`), `toDate` (`YYYY-MM-DD`), `page=0`, `size=20`.
+   - `data`: `PageResponse` các bản ghi `{ id, paymentType, obligationId, campaignId, feeTypeId, feeTypeName, feePeriod, donationCampaignId, campaignTitle, apartmentId, apartmentNumber, payerPersonId, amount, paymentMethod, paymentStatus, paymentSource, paidAt, recordedByAccountId, reversalReason, reversedByAccountId, reversedAt }`.
+
+5. **`GET /reports/donations/summary`** và **`GET /reports/donations/{id}/payments`** (`BQT`, `NV`)
+   - `/reports/donations/summary` lọc tùy chọn theo `status`, `donationCampaignId`; trả `{ campaignCount, totalTargetAmount, donationTotalReceived, donationParticipantCount, campaigns: [{ donationCampaignId, campaignName, status, startDate, endDate, targetAmount, donationTotalReceived, donationParticipantCount, progressPercent }] }`.
+   - `/reports/donations/{id}/payments` lọc tùy chọn theo `apartmentId`, `paymentMethod`, `paymentStatus`, `fromDate`, `toDate`, `page`, `size`; trả `PageResponse` giao dịch của đợt đóng góp `{id}` (`404 DONATION_CAMPAIGN_NOT_FOUND` nếu đợt không tồn tại).
+
+6. **Nhóm tự tra cứu cư dân (`/me/*` — chỉ `RESIDENT`)**
+   - `GET /me/financial-summary`: trả `{ apartmentId, apartmentNumber, totalDue, totalCollected, outstanding, paidCount, unpaidCount, overdueCount, cancelledCount, donationTotalContributed, donationCampaignParticipatedCount }`. Nếu tài khoản cư dân chưa gắn căn hộ hiện tại, trả `apartmentId: null`, `apartmentNumber: null` và các số liệu `0`.
+   - `GET /me/fee-obligations`: lọc tùy chọn `feePeriod`, `feeTypeId`, `paymentStatus`, `page`, `size`; trả `PageResponse` nghĩa vụ của căn hộ hiện tại.
+   - `GET /me/payments`: lọc tùy chọn `paymentType`, `paymentMethod`, `paymentStatus`, `fromDate`, `toDate`, `page`, `size`; trả `PageResponse` thanh toán (cả phí bắt buộc và đóng góp) của căn hộ hiện tại.
+   - `GET /me/donations`: lọc tùy chọn `donationCampaignId`, `paymentStatus`, `fromDate`, `toDate`, `page`, `size`; trả `PageResponse` lịch sử đóng góp của căn hộ hiện tại.
+   - Nếu client cố gửi `apartmentId` khác căn hộ hiện tại của cư dân vào nhóm `/me/*`, trả `403 RESIDENT_APARTMENT_SCOPE_FORBIDDEN`.
+
+Công thức và quy tắc bắt buộc:
 
 - `totalDue`: tổng `amountDue` của nghĩa vụ không bị hủy thuộc campaign không bị hủy.
-- `totalCollected`: tổng Payment `CONFIRMED`; loại `REVERSED`.
+- `totalCollected`: tổng Payment `CONFIRMED` của các nghĩa vụ hợp lệ tương ứng; loại `REVERSED`.
 - `outstanding = totalDue - totalCollected`.
+- `collectionRate`: `ROUND(totalCollected * 100 / totalDue, 2)` (`0.00` nếu `totalDue = 0`).
+- `OVERDUE` được suy diễn động khi nghĩa vụ đang `UNPAID` và `dueDate < ngày hiện tại` (không lưu cứng `OVERDUE` xuống DB).
 - Donation: tổng Payment `CONFIRMED` theo `donationCampaignId`; loại `REVERSED`. Không có công nợ donation.
 - `donationParticipantCount`: số `apartmentId` khác nhau có Payment donation `CONFIRMED` còn hiệu lực.
 - Bản ghi bị hủy/đảo vẫn có thể xem trong lịch sử nhưng không cộng vào tổng hiện hành.

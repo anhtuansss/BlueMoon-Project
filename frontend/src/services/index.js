@@ -6,3 +6,4 @@ export * from './apartmentService';
 export * from './feeService';
 export * from './paymentService';
 export * from './notificationService';
+export * from './reportService';
