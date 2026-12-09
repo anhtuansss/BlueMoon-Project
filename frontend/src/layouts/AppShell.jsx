@@ -4,25 +4,19 @@ import { Alert, Button, Field, Icon, inputClass, Modal, Toast, useToast } from '
 import { authService } from '../services/authService';
 import { notificationService } from '../services/notificationService';
 
+const contactGroup = ['Liên lạc', [['notices', 'Thông báo', 'bell'], ['issues', 'Phản ánh', 'message']]];
+
 const staffNavigation = [
-  ['dashboard', 'Trang chủ', 'home'],
-  ['apartments', 'Căn hộ', 'building'],
-  ['residents', 'Hộ gia đình & cư dân', 'users'],
-  ['residency', 'Biến động cư trú', 'move'],
-  ['fees', 'Khoản thu', 'receipt'],
-  ['payments', 'Thanh toán', 'wallet'],
-  ['reports', 'Thống kê', 'chart'],
-  ['notices', 'Thông báo', 'bell'],
-  ['issues', 'Phản ánh', 'message'],
+  ['', [['dashboard', 'Trang chủ', 'home']]],
+  ['Cư dân', [['apartments', 'Căn hộ', 'building'], ['residents', 'Hộ gia đình & cư dân', 'users'], ['residency', 'Biến động cư trú', 'move']]],
+  ['Thu phí', [['fees', 'Khoản thu', 'receipt'], ['payments', 'Thanh toán', 'wallet'], ['reports', 'Thống kê', 'chart']]],
+  contactGroup,
 ];
 
 const residentNavigation = [
-  ['resident-portal', 'Hồ sơ của tôi', 'home'],
-  ['apartments', 'Căn hộ', 'building'],
-  ['fees', 'Khoản thu', 'receipt'],
-  ['payments', 'Thanh toán', 'wallet'],
-  ['notices', 'Thông báo', 'bell'],
-  ['issues', 'Phản ánh', 'message'],
+  ['', [['resident-portal', 'Hồ sơ của tôi', 'home'], ['apartments', 'Căn hộ', 'building']]],
+  ['Thu phí', [['fees', 'Khoản thu', 'receipt'], ['payments', 'Thanh toán', 'wallet']]],
+  contactGroup,
 ];
 
 const roleLabels = { BQT: 'Ban quản trị', NV: 'Nhân viên', RESIDENT: 'Cư dân' };
