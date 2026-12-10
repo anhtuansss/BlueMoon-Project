@@ -46,7 +46,27 @@ export const authService = {
   },
 
   async changePassword(currentPassword, newPassword) {
-    return apiClient.post('/auth/change-password', { currentPassword, newPassword });
+    const result = await apiClient.post('/auth/change-password', { currentPassword, newPassword });
+    // Đã tự đặt mật khẩu mới: bỏ yêu cầu đổi mật khẩu bắt buộc ở phiên hiện tại
+    [localStorage, sessionStorage].forEach((storage) => {
+      const raw = storage.getItem('user');
+      if (!raw) return;
+      try {
+        storage.setItem('user', JSON.stringify({ ...JSON.parse(raw), mustChangePassword: false }));
+      } catch {
+        // Bỏ qua dữ liệu phiên hỏng
+      }
+    });
+    return result;
+  },
+
+  /** Quên mật khẩu: gửi OTP tới email của hồ sơ (luôn trả cùng thông báo). */
+  async forgotPassword(username) {
+    return apiClient.post('/auth/forgot-password', { username });
+  },
+
+  async resetPasswordWithOtp(username, otp, newPassword) {
+    return apiClient.post('/auth/reset-password', { username, otp, newPassword });
   },
 
   getToken() {

@@ -11,7 +11,10 @@ import {
   PageHeader,
   Toast,
   useToast,
+  FilterBar,
+  SearchInput,
 } from '../../components/ui';
+import { DataTable } from '../../components/ui/DataTable';
 import { accountService } from '../../services/accountService';
 import { apartmentService } from '../../services/apartmentService';
 import { authService } from '../../services/authService';
@@ -32,7 +35,7 @@ const ROLE_LABEL = {
 function StatusChip({ active }) {
   return (
     <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+      className={`inline-flex rounded-sm px-2 py-0.5 text-xs font-semibold ${
         active ? 'bg-ok-soft text-ok' : 'bg-bad-soft text-bad'
       }`}
     >
@@ -49,7 +52,7 @@ function RoleChip({ role }) {
         ? 'bg-warn-soft text-warn'
         : 'bg-slate-100 text-slate-700';
   return (
-    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>
+    <span className={`inline-flex rounded-sm px-2 py-0.5 text-xs font-semibold ${tone}`}>
       {ROLE_LABEL[role] || role}
     </span>
   );
@@ -67,6 +70,7 @@ function formatDateTime(value) {
  */
 export function AccountsPage() {
   const currentUser = authService.getUser();
+  const isBqt = currentUser?.role === 'BQT';
   const [items, setItems] = useState([]);
   const [pageInfo, setPageInfo] = useState({ page: 0, size: 20, totalElements: 0, totalPages: 0 });
   const [keyword, setKeyword] = useState('');
@@ -78,7 +82,6 @@ export function AccountsPage() {
 
   const [selected, setSelected] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [resetTarget, setResetTarget] = useState(null);
   const [roleDraft, setRoleDraft] = useState('RESIDENT');
   const [actionError, setActionError] = useState('');
   const [savingAction, setSavingAction] = useState(false);
@@ -161,19 +164,17 @@ export function AccountsPage() {
         actions={<Button onClick={() => setCreateOpen(true)}>+ Tạo tài khoản</Button>}
       />
 
-      <Card>
-        <div className="flex flex-col gap-3 p-4 sm:flex-row">
-          <input
-            aria-label="Tìm tài khoản"
+      <FilterBar>
+          <SearchInput
+            label="Tìm tài khoản"
             value={keyword}
-            onChange={(e) => {
-              setKeyword(e.target.value);
+            onChange={(value) => {
+              setKeyword(value);
               setPage(0);
             }}
-            className={inputClass}
             placeholder="Tìm theo tên đăng nhập, họ tên, SĐT, email..."
           />
-          <select
+          {isBqt && <select
             aria-label="Lọc theo vai trò"
             value={roleFilter}
             onChange={(e) => {
@@ -188,7 +189,7 @@ export function AccountsPage() {
                 {opt.label}
               </option>
             ))}
-          </select>
+          </select>}
           <select
             aria-label="Lọc theo trạng thái"
             value={statusFilter}
@@ -202,8 +203,7 @@ export function AccountsPage() {
             <option value="true">Đang hoạt động</option>
             <option value="false">Đã khóa</option>
           </select>
-        </div>
-      </Card>
+      </FilterBar>
 
       <Card title={`Danh sách tài khoản (${pageInfo.totalElements})`}>
         {loading && <LoadingState />}
@@ -220,43 +220,24 @@ export function AccountsPage() {
         )}
         {!loading && !error && items.length > 0 && (
           <>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="bg-canvas text-xs text-mute">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Tên đăng nhập</th>
-                    <th className="px-4 py-3 font-semibold">Họ và tên</th>
-                    <th className="px-4 py-3 font-semibold">Vai trò</th>
-                    <th className="px-4 py-3 font-semibold">Trạng thái</th>
-                    <th className="px-4 py-3 font-semibold">Ngày tạo</th>
-                    <th className="px-4 py-3 text-right font-semibold">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((row) => (
-                    <tr className="border-t border-line hover:bg-canvas/60" key={row.id}>
-                      <td className="px-4 py-3 font-semibold">{row.username}</td>
-                      <td className="px-4 py-3">
-                        <div>{row.fullName || '—'}</div>
-                        {row.phone && <div className="text-xs text-mute">{row.phone}</div>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <RoleChip role={row.role} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusChip active={row.isActive} />
-                      </td>
-                      <td className="px-4 py-3 text-mute">{formatDateTime(row.createdAt)}</td>
-                      <td className="px-4 py-3 text-right">
-                        <Button size="sm" variant="secondary" onClick={() => openDetail(row)}>
-                          Chi tiết
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              label="Danh sách tài khoản"
+              rows={items}
+              rowKey="id"
+              columns={[
+                { id: 'user', label: 'Tên đăng nhập', primary: true, className: 'font-semibold', render: (row) => row.username },
+                { id: 'name', label: 'Họ và tên', render: (row) => (
+                  <>
+                    <div>{row.fullName || '—'}</div>
+                    {row.phone && <div className="text-xs text-mute">{row.phone}</div>}
+                  </>
+                ) },
+                { id: 'role', label: 'Vai trò', nowrap: true, render: (row) => <RoleChip role={row.role} /> },
+                { id: 'status', label: 'Trạng thái', nowrap: true, render: (row) => <StatusChip active={row.isActive} /> },
+                { id: 'created', label: 'Ngày tạo', nowrap: true, className: 'text-mute', render: (row) => formatDateTime(row.createdAt) },
+                { id: 'actions', actions: true, render: (row) => <Button size="sm" variant="secondary" onClick={() => openDetail(row)}>Chi tiết</Button> },
+              ]}
+            />
             {pageInfo.totalPages > 1 && (
               <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm">
                 <span className="text-mute">
@@ -286,7 +267,21 @@ export function AccountsPage() {
         )}
       </Card>
 
-      <Drawer open={!!selected} title="Chi tiết tài khoản" onClose={() => setSelected(null)}>
+      <Drawer
+        open={!!selected}
+        title="Chi tiết tài khoản"
+        onClose={() => setSelected(null)}
+        footer={isBqt && selected && (
+          <Button
+            variant={selected.isActive ? 'ghost' : 'primary'}
+            className={selected.isActive ? '!text-bad hover:!bg-bad-soft' : ''}
+            disabled={savingAction}
+            onClick={() => toggleStatus(selected)}
+          >
+            {selected.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
+          </Button>
+        )}
+      >
         {selected && (
           <div className="space-y-5">
             {actionError && <Alert tone="bad" title="Thao tác thất bại">{actionError}</Alert>}
@@ -305,6 +300,7 @@ export function AccountsPage() {
               ]}
             />
 
+            {isBqt && (<>
             <div className="space-y-3 border-t border-line pt-4">
               <h3 className="text-sm font-bold text-ink">Phân quyền vai trò</h3>
               <div className="flex gap-2">
@@ -333,28 +329,14 @@ export function AccountsPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-              <Button
-                variant={selected.isActive ? 'danger' : 'primary'}
-                disabled={savingAction}
-                onClick={() => toggleStatus(selected)}
-              >
-                {selected.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={savingAction}
-                onClick={() => setResetTarget(selected)}
-              >
-                Đặt lại mật khẩu
-              </Button>
-            </div>
+            </>)}
           </div>
         )}
       </Drawer>
 
       {createOpen && (
         <CreateAccountModal
+          roleOptions={isBqt ? ROLE_OPTIONS : ROLE_OPTIONS.filter((o) => o.value === 'RESIDENT')}
           onClose={() => setCreateOpen(false)}
           onCreated={() => {
             setCreateOpen(false);
@@ -364,23 +346,12 @@ export function AccountsPage() {
         />
       )}
 
-      {resetTarget && (
-        <ResetPasswordModal
-          account={resetTarget}
-          onClose={() => setResetTarget(null)}
-          onSaved={() => {
-            setResetTarget(null);
-            show('Đã đặt lại mật khẩu thành công.');
-          }}
-        />
-      )}
-
       <Toast message={message} />
     </div>
   );
 }
 
-function CreateAccountModal({ onClose, onCreated }) {
+function CreateAccountModal({ roleOptions, onClose, onCreated }) {
   const [personSearch, setPersonSearch] = useState('');
   const [persons, setPersons] = useState([]);
   const [loadingPersons, setLoadingPersons] = useState(false);
@@ -514,80 +485,12 @@ function CreateAccountModal({ onClose, onCreated }) {
         </Field>
         <Field label="Vai trò">
           <select value={role} onChange={(e) => setRole(e.target.value)} className={inputClass}>
-            {ROLE_OPTIONS.map((opt) => (
+            {roleOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
             ))}
           </select>
-        </Field>
-      </form>
-    </Modal>
-  );
-}
-
-function ResetPasswordModal({ account, onClose, onSaved }) {
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!newPassword || newPassword.length < 6) {
-      return setError('Mật khẩu mới phải có ít nhất 6 ký tự.');
-    }
-    if (newPassword !== confirmPassword) {
-      return setError('Xác nhận mật khẩu không khớp.');
-    }
-
-    setSaving(true);
-    setError('');
-    try {
-      await accountService.resetPassword(account.id, newPassword);
-      onSaved();
-    } catch (err) {
-      setError(err.message || 'Không thể đặt lại mật khẩu.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal
-      open
-      title={`Đặt lại mật khẩu — ${account.username}`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Hủy
-          </Button>
-          <Button onClick={submit} disabled={saving}>
-            {saving ? 'Đang lưu...' : 'Xác nhận'}
-          </Button>
-        </>
-      }
-    >
-      <form onSubmit={submit} className="space-y-4">
-        {error && <Alert tone="bad" title="Lỗi">{error}</Alert>}
-        <Field label="Mật khẩu mới">
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            className={inputClass}
-            placeholder="Tối thiểu 6 ký tự"
-          />
-        </Field>
-        <Field label="Nhập lại mật khẩu mới">
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            className={inputClass}
-            placeholder="Nhập lại mật khẩu mới"
-          />
         </Field>
       </form>
     </Modal>

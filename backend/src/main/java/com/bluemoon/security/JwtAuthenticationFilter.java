@@ -1,10 +1,13 @@
 package com.bluemoon.security;
 
+import com.bluemoon.entity.Account;
 import com.bluemoon.entity.AccountRole;
+import com.bluemoon.repository.AccountRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
@@ -19,11 +22,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider tokenProvider;
     private final TokenBlacklistService tokenBlacklistService;
+    /**
+     * Có mặt ở ứng dụng thật. Chỉ vắng trong các bài test lát cắt @WebMvcTest (không nạp JPA);
+     * khi đó bỏ qua bước tra DB và dùng vai trò trong token.
+     */
+    private final ObjectProvider<AccountRepository> accountRepository;
 
     public JwtAuthenticationFilter(JwtTokenProvider tokenProvider,
-                                   TokenBlacklistService tokenBlacklistService) {
+                                   TokenBlacklistService tokenBlacklistService,
+                                   ObjectProvider<AccountRepository> accountRepository) {
         this.tokenProvider = tokenProvider;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.accountRepository = accountRepository;
     }
 
     @Override
@@ -39,6 +49,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             Long accountId = tokenProvider.getAccountIdFromToken(jwt);
             Long personId = tokenProvider.getPersonIdFromToken(jwt);
             String role = tokenProvider.getRoleFromToken(jwt);
+
+            boolean mustChangePassword = false;
+            AccountRepository repository = accountRepository.getIfAvailable();
+            if (repository != null && accountId != null) {
+                // Tra lại DB mỗi request: tài khoản bị khóa hoặc đổi vai trò có hiệu lực ngay, không đợi token hết hạn.
+                Account account = repository.findById(accountId).orElse(null);
+                if (account == null || !Boolean.TRUE.equals(account.getIsActive())) {
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+                role = account.getRole().name();
+                mustChangePassword = Boolean.TRUE.equals(account.getMustChangePassword());
+            }
+
+            if (mustChangePassword && !request.getRequestURI().startsWith("/api/v1/auth/")) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                response.setContentType("application/json;charset=UTF-8");
+                response.getWriter().write("{\"error\":{\"code\":\"PASSWORD_CHANGE_REQUIRED\","
+                        + "\"message\":\"Bạn cần đổi mật khẩu trước khi sử dụng hệ thống\",\"details\":[]}}");
+                return;
+            }
 
             if (isValidRole(role) && accountId != null && StringUtils.hasText(username)) {
                 UserPrincipal userPrincipal = new UserPrincipal(accountId, personId, username, "", role);

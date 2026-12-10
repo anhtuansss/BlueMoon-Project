@@ -132,6 +132,11 @@ class DonationCampaignControllerWebTest {
                 .andExpect(jsonPath("$.data.items[0].id", is("5")))
                 .andExpect(jsonPath("$.data.items[0].status", is("ACTIVE")));
 
+        // Chỉ BQT được hủy đợt đóng góp (SRS UC004 3b/3c)
+        mockMvc.perform(post("/api/v1/donation-campaigns/5/cancel")
+                        .header("Authorization", "Bearer " + tokenFor(2L, "NV")))
+                .andExpect(status().isForbidden());
+
         // Sửa & Đóng chiến dịch
         when(donationCampaignService.updateCampaign(eq(5L), any())).thenReturn(res);
         mockMvc.perform(patch("/api/v1/donation-campaigns/5")

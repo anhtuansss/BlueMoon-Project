@@ -4,8 +4,14 @@ public class ResidentApartmentScope {
     private Long accountId;
     private Long personId;
     private Long apartmentId;
+    private Long householdId;
 
     public ResidentApartmentScope() {}
+
+    public ResidentApartmentScope(Long accountId, Long personId, Long apartmentId, Long householdId) {
+        this(accountId, personId, apartmentId);
+        this.householdId = householdId;
+    }
 
     public ResidentApartmentScope(Long accountId, Long personId, Long apartmentId) {
         this.accountId = accountId;
@@ -27,6 +33,14 @@ public class ResidentApartmentScope {
 
     public void setPersonId(Long personId) {
         this.personId = personId;
+    }
+
+    public Long getHouseholdId() {
+        return householdId;
+    }
+
+    public void setHouseholdId(Long householdId) {
+        this.householdId = householdId;
     }
 
     public Long getApartmentId() {

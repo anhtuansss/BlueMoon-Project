@@ -1,5 +1,6 @@
 package com.bluemoon.service.impl;
 
+import com.bluemoon.dto.fee.FeeObligationDto;
 import com.bluemoon.dto.fee.PayableObligationSnapshot;
 import com.bluemoon.dto.payment.CreateDonationPaymentRequestDto;
 import com.bluemoon.dto.payment.ManualPaymentRequest;
@@ -30,7 +31,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.bluemoon.dto.payment.MockSepayWebhookRequest;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -39,6 +39,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 /**
@@ -395,8 +396,9 @@ class PaymentServiceImplTest {
 
         PaymentRequest pending = pendingRequest(2L, 10L, null, "100", "BMF10YYYYYY");
         when(paymentRequestRepository.findById(2L)).thenReturn(Optional.of(pending));
-        when(apartmentQueryService.getCurrentApartmentForAccount(7L)).thenReturn(new ResidentApartmentScope(7L, 107L, 99L));
+        // QR phí thuộc hộ gia đình: khoản phí 10 không nằm trong công nợ của hộ cư dân nên bị từ chối
         assertApp(HttpStatus.FORBIDDEN, "RESIDENT_APARTMENT_SCOPE_FORBIDDEN", () -> service.cancelPaymentRequest(2L, user(7, "RESIDENT")));
+        assertApp(HttpStatus.FORBIDDEN, "RESIDENT_APARTMENT_SCOPE_FORBIDDEN", () -> service.getPaymentRequestById(2L, user(7, "RESIDENT")));
 
         PaymentRequestResponse response = service.cancelPaymentRequest(2L, user(2, "NV"));
         assertEquals("CANCELLED", response.getStatus());
@@ -631,8 +633,66 @@ class PaymentServiceImplTest {
 
         assertEquals(1, result.size());
         assertEquals(1L, result.getFirst().getId());
-        assertApp(HttpStatus.FORBIDDEN, "RESIDENT_APARTMENT_SCOPE_FORBIDDEN",
-                () -> service.getAllPayments(user(7, "RESIDENT"), 6L, null, null));
+    }
+
+    @Test
+    void residentSeesFeePaymentsOfOwnHouseholdOnly() {
+        when(apartmentQueryService.getCurrentApartmentForAccount(7L)).thenReturn(new ResidentApartmentScope(7L, 107L, 5L));
+        FeeObligationDto own = new FeeObligationDto();
+        own.setId(10L);
+        when(feeObligationQueryService.getObligationsForViewer(any(), isNull(), isNull())).thenReturn(List.of(own));
+        Payment ownFee = new Payment();
+        ownFee.setId(1L);
+        ownFee.setObligationId(10L);
+        ownFee.setApartmentId(5L);
+        ownFee.setAmount(new BigDecimal("100"));
+        ownFee.setPaymentMethod(Payment.PaymentMethod.CASH);
+        ownFee.setPaymentStatus(Payment.PaymentStatus.CONFIRMED);
+        ownFee.setPaymentSource(Payment.PaymentSource.MANUAL);
+        Payment otherHouseholdFee = new Payment();
+        otherHouseholdFee.setId(2L);
+        otherHouseholdFee.setObligationId(11L);
+        otherHouseholdFee.setApartmentId(5L);
+        when(paymentRepository.findAllByOrderByPaidAtDesc()).thenReturn(List.of(ownFee, otherHouseholdFee));
+
+        List<PaymentResponse> result = service.getAllPayments(user(7, "RESIDENT"), null, null, null);
+
+        assertEquals(1, result.size());
+        assertEquals(1L, result.getFirst().getId());
+    }
+
+    @Test
+    void staffCanFilterFeePaymentHistoryByHousehold() {
+        FeeObligationDto ofHousehold = new FeeObligationDto();
+        ofHousehold.setId(10L);
+        ofHousehold.setHouseholdId(7L);
+        FeeObligationDto ofOther = new FeeObligationDto();
+        ofOther.setId(11L);
+        ofOther.setHouseholdId(8L);
+        when(feeObligationQueryService.getObligationsForViewer(any(), isNull(), isNull()))
+                .thenReturn(List.of(ofHousehold, ofOther));
+        Payment mine = new Payment();
+        mine.setId(1L);
+        mine.setObligationId(10L);
+        mine.setApartmentId(5L);
+        mine.setAmount(new BigDecimal("100"));
+        mine.setPaymentMethod(Payment.PaymentMethod.CASH);
+        mine.setPaymentStatus(Payment.PaymentStatus.CONFIRMED);
+        mine.setPaymentSource(Payment.PaymentSource.MANUAL);
+        Payment other = new Payment();
+        other.setId(2L);
+        other.setObligationId(11L);
+        other.setApartmentId(5L);
+        Payment donation = new Payment();
+        donation.setId(3L);
+        donation.setDonationCampaignId(1L);
+        donation.setApartmentId(5L);
+        when(paymentRepository.findAllByOrderByPaidAtDesc()).thenReturn(List.of(mine, other, donation));
+
+        List<PaymentResponse> result = service.getAllPayments(user(2, "NV"), null, 7L, null, null);
+
+        assertEquals(1, result.size());
+        assertEquals(1L, result.getFirst().getId());
     }
 
     @Test
@@ -650,52 +710,41 @@ class PaymentServiceImplTest {
         assertEquals("BMF10ABCDEF", PaymentServiceImpl.normalize("bmf10-abc def"));
     }
 
-    // ---------- mock mode (demo) ----------
+    // ---------- cấu hình SePay thật ----------
 
     @Test
-    void mockModeQrCarriesNoBankAccountAndIsLabelledDemo() {
-        ReflectionTestUtils.setField(service, "mockMode", true);
+    void qrCarriesConfiguredBankAccount() {
         when(feeObligationQueryService.getPayableObligation(10L)).thenReturn(obligation(10, 5, "493500"));
         when(paymentRequestRepository.findByObligationIdAndStatus(10L, PaymentRequest.RequestStatus.PENDING)).thenReturn(Optional.empty());
 
         PaymentRequestResponse response = service.createFeePaymentRequest(10L, user(2, "NV"));
 
-        assertTrue(response.isDemo());
-        assertEquals("DEMO - KHÔNG THANH TOÁN THẬT", response.getDemoNotice());
-        assertNull(response.getQrCodeUrl(), "Demo không được sinh QR dẫn tới tài khoản nhận tiền");
-        assertNull(response.getAccountNumber());
-        assertNull(response.getBankId());
-        assertNull(response.getAccountName());
+        assertEquals("TESTBANK", response.getBankId());
+        assertEquals(ACCOUNT, response.getAccountNumber());
+        assertEquals("TEST NAME", response.getAccountName());
+        assertTrue(response.getQrCodeUrl().startsWith("https://img.vietqr.io/image/TESTBANK-" + ACCOUNT + "-"));
     }
 
     @Test
-    void mockModeReconcilesAgainstMockAccountOnlyEvenIfRealAccountConfigured() {
-        ReflectionTestUtils.setField(service, "mockMode", true);
+    void qrIsRefusedWhenReceivingAccountIsNotConfigured() {
+        ReflectionTestUtils.setField(service, "bankAccountNumber", " ");
+
+        assertApp(HttpStatus.SERVICE_UNAVAILABLE, "SEPAY_NOT_CONFIGURED", () -> service.createFeePaymentRequest(10L, user(2, "NV")));
+        verify(paymentRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void webhookToVirtualAccountMatchesWhenSubAccountIsConfigured() {
+        // Ngân hàng dùng tài khoản ảo (VA): SePay gửi tài khoản chính ở accountNumber, VA ở subAccount.
         PaymentRequest pr = pendingRequest(11L, 10L, null, "493500", "BMF10ABCDEF");
         when(paymentRequestRepository.findByStatus(PaymentRequest.RequestStatus.PENDING)).thenReturn(List.of(pr));
-        MockSepayWebhookRequest request = new MockSepayWebhookRequest();
-        request.setTransactionId("7001");
-        request.setAmount(new BigDecimal("493500"));
-        request.setContent("BMF10ABCDEF");
+        SepayWebhookPayload payload = webhook(1002, "493500", "BMF10ABCDEF");
+        payload.setAccountNumber("MAIN-ACCOUNT");
+        payload.setSubAccount(ACCOUNT);
 
-        service.processMockWebhook(request);
+        service.processWebhook(payload);
 
         assertEquals(PaymentRequest.RequestStatus.MATCHED, pr.getStatus());
         verify(feeObligationPaymentService).markPaid(10L);
-    }
-
-    @Test
-    void mockTransactionIdThatIsNotNumericIsStoredAsIs() {
-        ReflectionTestUtils.setField(service, "mockMode", true);
-        MockSepayWebhookRequest request = new MockSepayWebhookRequest();
-        request.setTransactionId("DEMO-1");
-        request.setAmount(new BigDecimal("100"));
-        request.setContent("khong co ma");
-
-        service.processMockWebhook(request);
-
-        ArgumentCaptor<BankTransaction> tx = ArgumentCaptor.forClass(BankTransaction.class);
-        verify(bankTransactionRepository).saveAndFlush(tx.capture());
-        assertEquals("DEMO-1", tx.getValue().getExternalTransactionId(), "mã giao dịch demo không được bị thay bằng số ngẫu nhiên");
     }
 }

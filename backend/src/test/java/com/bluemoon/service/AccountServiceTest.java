@@ -184,21 +184,4 @@ class AccountServiceTest {
                 accountService.updateAccountRole(5L, AccountRole.NV, 1L));
         assertEquals("LAST_ACTIVE_BQT", lastBqtEx.getErrorCode());
     }
-
-    @Test
-    void resetPassword_shouldEncodePasswordAndSetUpdatedBy() {
-        Account target = new Account();
-        target.setAccountId(7L);
-        target.setUsername("resident.test");
-        target.setRole(AccountRole.RESIDENT);
-        target.setPasswordHash(passwordEncoder.encode("oldpass123"));
-
-        when(accountRepository.findById(7L)).thenReturn(Optional.of(target));
-        when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        accountService.resetPassword(7L, "newpass123", 1L);
-
-        assertTrue(passwordEncoder.matches("newpass123", target.getPasswordHash()));
-        assertEquals(1L, target.getUpdatedBy());
-    }
 }

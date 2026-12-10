@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Alert, Button, Field, Icon, inputClass, Modal, Toast, useToast } from '../components/ui';
 import { authService } from '../services/authService';
+import { NotificationBell } from '../components/layout/NotificationBell';
 import { notificationService } from '../services/notificationService';
 
 const contactGroup = ['Liên lạc', [['notices', 'Thông báo', 'bell'], ['issues', 'Phản ánh', 'message']]];
@@ -46,13 +47,17 @@ const labels = {
 
 export function AppShell() {
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('bm-sidebar-collapsed') === '1');
+  const toggleCollapsed = () => setCollapsed((value) => { localStorage.setItem('bm-sidebar-collapsed', value ? '0' : '1'); return !value; });
   const [profile, setProfile] = useState(false);
+  const user = authService.getUser();
+  // Tài khoản mới/đã được cấp mật khẩu tạm phải tự đổi mật khẩu ngay lần đầu đăng nhập
+  const [forcePwChange, setForcePwChange] = useState(!!user?.mustChangePassword);
   const [changePwOpen, setChangePwOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
   const navigate = useNavigate();
   const location = useLocation();
-  const user = authService.getUser();
   const role = user?.role;
   const displayName = user?.fullName || user?.username || 'Người dùng';
   const initials = initialsOf(displayName);
@@ -62,9 +67,7 @@ export function AppShell() {
   const navigation =
     role === 'RESIDENT'
       ? residentNavigation
-      : role === 'BQT'
-        ? [...staffNavigation, ['Hệ thống', [['accounts', 'Tài khoản', 'users']]]]
-        : staffNavigation;
+      : [...staffNavigation, ['Hệ thống', [['accounts', role === 'NV' ? 'Tài khoản cư dân' : 'Tài khoản', 'users']]]];
 
   useEffect(() => {
     let active = true;
@@ -78,8 +81,10 @@ export function AppShell() {
       }
     };
     loadUnread();
+    window.addEventListener('notifications-changed', loadUnread);
     return () => {
       active = false;
+      window.removeEventListener('notifications-changed', loadUnread);
     };
   }, [location.pathname]);
 
@@ -88,16 +93,20 @@ export function AppShell() {
       key={path}
       to={`/${path}`}
       onClick={() => setOpen(false)}
+      title={collapsed ? text : undefined}
+      aria-label={collapsed ? text : undefined}
       className={({ isActive }) =>
-        `flex h-10 items-center gap-3 rounded-ui px-3 text-sm font-semibold transition ${
-          isActive ? 'bg-soft text-soft-ink' : 'text-mute hover:bg-soft/60'
+        `relative flex h-9 items-center gap-3 rounded-lg border border-l-[3px] border-transparent pr-3 pl-2.5 text-sm font-medium transition duration-150 ${collapsed ? 'lg:justify-center lg:px-0' : ''} ${
+          isActive
+            ? 'border-white/10 border-l-moon bg-midnight-2 font-semibold text-white'
+            : 'text-slate-300 hover:bg-white/5 hover:text-white'
         }`
       }
     >
       <Icon name={icon} className="w-5 text-lg" />
-      <span className="flex-1">{text}</span>
+      <span className={`flex-1 ${collapsed ? 'lg:hidden' : ''}`}>{text}</span>
       {path === 'notices' && unreadCount > 0 && (
-        <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-white">
+        <span className={`rounded-full bg-moon px-2 py-0.5 text-xs font-bold text-midnight ${collapsed ? 'lg:absolute lg:top-0 lg:right-1 lg:px-1.5 lg:py-0' : ''}`}>
           {unreadCount > 99 ? '99+' : unreadCount}
         </span>
       )}
@@ -113,55 +122,68 @@ export function AppShell() {
     <div className="min-h-screen bg-canvas">
       {open && (
         <button
-          className="fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
+          className="fixed inset-0 z-30 bg-midnight/40 lg:hidden"
           aria-label="Đóng menu"
           onClick={() => setOpen(false)}
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-transform lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-midnight text-white transition-[transform,width] duration-200 lg:translate-x-0 ${collapsed ? 'lg:w-[72px]' : ''} ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex h-[72px] items-center gap-3 px-5">
-          <span className="flex size-10 items-center justify-center rounded-ui bg-primary text-xl text-white">
+        <div className={`flex h-14 shrink-0 items-center gap-3 px-5 ${collapsed ? 'lg:justify-center lg:px-0' : ''}`}>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-moon text-lg text-midnight shadow-[0_0_0_4px_rgba(227,176,75,0.18)]">
             <Icon name="building" />
           </span>
-          <span>
-            <b className="block text-lg tracking-tight">BlueMoon</b>
-            <small className="text-[11px] text-mute">Quản lý chung cư</small>
+          <span className={`min-w-0 leading-tight ${collapsed ? 'lg:hidden' : ''}`}>
+            <b className="block text-base tracking-tight">BlueMoon</b>
+            <small className="text-xs text-slate-400">Quản lý chung cư</small>
           </span>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2" aria-label="Điều hướng chính">
+        <nav className={`bm-hide-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-1 ${collapsed ? 'lg:px-2' : ''}`} aria-label="Điều hướng chính">
           {navigation.map(([group, items]) => (
-            <div key={group} className="space-y-1">
-              {group && <p className="px-3 pt-4 pb-1 text-[11px] font-bold tracking-wider text-mute uppercase">{group}</p>}
+            <div key={group} className="space-y-0.5">
+              {group && <p className={`px-3 pt-3 pb-0.5 text-xs font-medium text-slate-400 ${collapsed ? 'lg:hidden' : ''}`}>{group}</p>}
+              {group && collapsed && <div className="mx-3 mt-2 hidden border-t border-white/10 lg:block" />}
               {items.map(([path, text, icon]) => item(path, text, icon))}
             </div>
           ))}
         </nav>
-        <div className="border-t border-line p-3">
-          <div className="flex items-center gap-3 p-2">
-            <span className="flex size-9 items-center justify-center rounded-full bg-soft text-xs font-bold text-soft-ink">
+        <div className="shrink-0 border-t border-white/10 p-2">
+          <div className={`flex items-center gap-2 px-1 py-1 ${collapsed ? 'lg:flex-col' : ''}`}>
+            <span title={displayName} className="flex size-8 shrink-0 items-center justify-center rounded-full bg-midnight-2 text-xs font-bold text-moon ring-1 ring-white/15">
               {initials}
             </span>
-            <span className="min-w-0">
+            <span className={`min-w-0 flex-1 leading-tight ${collapsed ? 'lg:hidden' : ''}`}>
               <b className="block truncate text-sm">{displayName}</b>
-              <small className="text-xs text-mute">{roleLabels[role] || ''}</small>
+              <small className="text-xs text-slate-400">{roleLabels[role] || ''}</small>
             </span>
+            <button
+              onClick={handleLogout}
+              title="Đăng xuất"
+              aria-label="Đăng xuất"
+              className="flex size-8 shrink-0 items-center justify-center rounded-ui text-lg text-slate-300 transition hover:bg-white/10 hover:text-white"
+            >
+              <Icon name="logout" />
+            </button>
           </div>
           <button
-            onClick={handleLogout}
-            className="flex h-10 w-full items-center gap-3 rounded-ui px-3 text-sm font-semibold text-mute hover:bg-soft"
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            aria-pressed={collapsed}
+            title={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            className={`mt-1 hidden h-8 w-full items-center gap-3 rounded-ui px-3 text-sm text-slate-400 transition hover:bg-white/5 hover:text-white lg:flex ${collapsed ? 'lg:justify-center lg:px-0' : ''}`}
           >
-            <Icon name="logout" className="text-lg" />
-            Đăng xuất
+            <Icon name={collapsed ? 'expand' : 'collapse'} className="w-5 text-lg" />
+            <span className={collapsed ? 'lg:hidden' : ''}>Thu gọn</span>
           </button>
         </div>
       </aside>
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-[72px] items-center justify-between border-b border-line bg-surface/95 px-4 backdrop-blur sm:px-6">
+      <div className={`transition-[padding] duration-200 ${collapsed ? 'lg:pl-[72px]' : 'lg:pl-64'}`}>
+        <header className="sticky top-0 z-20 flex h-[72px] items-center justify-between border-b border-line bg-canvas/85 px-4 backdrop-blur sm:px-8">
           <div className="flex items-center gap-3">
             <button className="text-xl lg:hidden" onClick={() => setOpen(true)} aria-label="Mở menu">
               <Icon name="menu" />
@@ -173,19 +195,7 @@ export function AppShell() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/notices')}
-              aria-label="Thông báo"
-              className="relative flex size-10 items-center justify-center rounded-ui border border-line text-mute hover:bg-soft"
-            >
-              <Icon name="bell" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 flex min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-white">
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </span>
-              )}
-            </button>
+            <NotificationBell unreadCount={unreadCount} />
             <div className="relative">
               <button
                 type="button"
@@ -222,16 +232,22 @@ export function AppShell() {
             </div>
           </div>
         </header>
-        <main className="p-4 sm:p-6">
-          <Outlet />
+        <main className="mx-auto max-w-[1400px] p-4 sm:p-8">
+          <div key={location.pathname} className="bm-page">
+            <Outlet />
+          </div>
         </main>
       </div>
 
-      {changePwOpen && (
+      {(changePwOpen || forcePwChange) && (
         <ChangePasswordModal
-          onClose={() => setChangePwOpen(false)}
+          forced={forcePwChange}
+          onClose={() => {
+            if (!forcePwChange) setChangePwOpen(false);
+          }}
           onChanged={() => {
             setChangePwOpen(false);
+            setForcePwChange(false);
             show('Đổi mật khẩu thành công.');
           }}
         />
@@ -241,7 +257,7 @@ export function AppShell() {
   );
 }
 
-function ChangePasswordModal({ onClose, onChanged }) {
+function ChangePasswordModal({ onClose, onChanged, forced = false }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -279,9 +295,11 @@ function ChangePasswordModal({ onClose, onChanged }) {
       onClose={onClose}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Hủy
-          </Button>
+          {!forced && (
+            <Button variant="secondary" onClick={onClose} disabled={saving}>
+              Hủy
+            </Button>
+          )}
           <Button onClick={submit} disabled={saving}>
             {saving ? 'Đang lưu...' : 'Đổi mật khẩu'}
           </Button>
@@ -289,6 +307,11 @@ function ChangePasswordModal({ onClose, onChanged }) {
       }
     >
       <form onSubmit={submit} className="space-y-4">
+        {forced && (
+          <Alert tone="warn" title="Cần đổi mật khẩu">
+            Đây là lần đăng nhập đầu tiên. Vui lòng tự đặt mật khẩu mới để tiếp tục.
+          </Alert>
+        )}
         {error && <Alert tone="bad" title="Không thể đổi mật khẩu">{error}</Alert>}
         <Field label="Mật khẩu hiện tại">
           <input

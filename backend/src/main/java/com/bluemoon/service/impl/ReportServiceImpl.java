@@ -420,8 +420,8 @@ public class ReportServiceImpl implements ReportService {
                 .map(ApartmentInfo::number)
                 .orElseGet(() -> findActiveApartmentNumber(myApartmentId));
 
-        List<FeeObligation> obligations = feeObligationRepository.findByApartmentId(myApartmentId);
-        Set<Long> campaignIds = obligations.stream().map(FeeObligation::getCampaignId).collect(Collectors.toSet());
+        List<FeeObligation> obligations = residentObligations(viewer, myApartmentId);
+        Set<Long> campaignIds =obligations.stream().map(FeeObligation::getCampaignId).collect(Collectors.toSet());
         Map<Long, CollectionCampaign> campaignMap = collectionCampaignRepository.findAllById(campaignIds).stream()
                 .collect(Collectors.toMap(CollectionCampaign::getId, Function.identity()));
 
@@ -475,8 +475,8 @@ public class ReportServiceImpl implements ReportService {
             return emptyPage(page, size);
         }
 
-        List<FeeObligation> obligations = feeObligationRepository.findByApartmentId(myApartmentId);
-        List<PaymentResponse> payments = safeList(paymentService.getAllPayments(viewer, myApartmentId, null, null));
+        List<FeeObligation> obligations = residentObligations(viewer, myApartmentId);
+        List<PaymentResponse> payments =safeList(paymentService.getAllPayments(viewer, myApartmentId, null, null));
 
         List<FeeObligationReportItemDto> items = mapObligationReportItems(obligations, payments).stream()
                 .filter(item -> normalizedPeriod == null || normalizedPeriod.equals(item.feePeriod()))
@@ -570,6 +570,15 @@ public class ReportServiceImpl implements ReportService {
                     HttpStatus.FORBIDDEN);
         }
         return currentApartmentId;
+    }
+
+    /** Công nợ của cư dân tính theo hộ gia đình hiện tại, không lẫn khoản của hộ cũ ở cùng căn hộ. */
+    private List<FeeObligation> residentObligations(UserPrincipal viewer, Long apartmentId) {
+        ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
+        Long householdId = scope != null ? scope.getHouseholdId() : null;
+        return householdId != null
+                ? feeObligationRepository.findByHouseholdId(householdId)
+                : feeObligationRepository.findByApartmentId(apartmentId);
     }
 
     private DashboardKpiSummaryDto computeMandatoryKpi(

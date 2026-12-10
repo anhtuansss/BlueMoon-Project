@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Card, EmptyState, inputClass, Kpi, PageHeader } from '../../components/ui';
 import { BarChart } from '../../components/ui/BarChart';
+import { DataTable } from '../../components/ui/DataTable';
 import { feeService } from '../../services/feeService';
 import { reportService } from '../../services/reportService';
 import { campaignStatusLabels, formatMoney, formatPercent, formatPeriod, toChartData } from './reportFormat';
@@ -78,16 +79,17 @@ export function ReportsPage() {
 
       {!loading && data && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Kpi label="Tổng phải thu" value={formatMoney(data.totalDue)} caption={`${data.byCampaign.length} đợt thu`} icon="receipt" />
-            <Kpi label="Tổng đã thu hợp lệ" value={formatMoney(data.totalCollected)} caption={`${data.paidCount} khoản đã nộp`} icon="wallet" />
+          <div className="bm-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Kpi label="Tổng phải thu" number={Number(data.totalDue)} format={formatMoney} caption={`${data.byCampaign.length} đợt thu`} icon="receipt" />
+            <Kpi label="Tổng đã thu hợp lệ" number={Number(data.totalCollected)} format={formatMoney} caption={`${data.paidCount} khoản đã nộp`} icon="wallet" />
             <Kpi
               label="Còn phải thu"
-              value={formatMoney(data.outstanding)}
+              number={Number(data.outstanding)}
+              format={formatMoney}
               caption={`${data.unpaidCount} chờ nộp, ${data.overdueCount} quá hạn`}
               icon="calendar"
             />
-            <Kpi label="Tỷ lệ thu phí" value={formatPercent(data.collectionRate)} caption="Đã thu / phải thu" icon="chart" />
+            <Kpi label="Tỷ lệ thu phí" number={Number(data.collectionRate ?? 0)} format={formatPercent} caption="Đã thu / phải thu" icon="chart" />
           </div>
 
           <Card title="Phải thu và đã thu theo kỳ">
@@ -140,30 +142,19 @@ export function ReportsPage() {
 const moneyColumns = ['Phải thu', 'Đã thu', 'Còn lại', 'Mục tiêu', 'Đã nhận'];
 
 function ReportTable({ title, columns, rows }) {
-  const align = (i) => (moneyColumns.includes(columns[i]) ? 'text-right tabular-nums' : 'text-left');
+  const cols = columns.map((label, i) => ({
+    id: label,
+    label,
+    primary: i === 0,
+    nowrap: true,
+    align: moneyColumns.includes(label) ? 'right' : 'left',
+    className: moneyColumns.includes(label) ? 'tabular-nums' : i === 0 ? 'font-semibold' : '',
+    render: (row) => row[i],
+  }));
   return (
     <Card title={title}>
       {rows.length ? (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead className="bg-canvas text-xs uppercase text-mute">
-              <tr>
-                {columns.map((c, i) => (
-                  <th key={c} className={`px-4 py-3 ${align(i)}`}>{c}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, r) => (
-                <tr key={r} className="border-t border-line">
-                  {row.map((cell, i) => (
-                    <td key={columns[i]} className={`px-4 py-3 ${align(i)} ${i === 0 ? 'font-semibold' : ''}`}>{cell}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable label={title} columns={cols} rows={rows} rowKey={(row) => row.map((cell) => (typeof cell === 'object' ? '' : cell)).join('|')} />
       ) : (
         <EmptyState title="Không có số liệu phù hợp" />
       )}
@@ -176,7 +167,7 @@ function Progress({ percent }) {
   return (
     <span className="flex items-center gap-2">
       <span className="inline-block h-2 w-20 overflow-hidden rounded bg-slate-200">
-        <i className="block h-full bg-primary" style={{ width: `${Math.min(value, 100)}%` }} />
+        <i className="bm-grow block h-full bg-primary" style={{ width: `${Math.min(value, 100)}%` }} />
       </span>
       <span className="tabular-nums">{formatPercent(value)}</span>
     </span>

@@ -3,7 +3,6 @@ package com.bluemoon.service;
 import com.bluemoon.dto.payment.BankTransactionResponse;
 import com.bluemoon.dto.payment.CreateDonationPaymentRequestDto;
 import com.bluemoon.dto.payment.ManualPaymentRequest;
-import com.bluemoon.dto.payment.MockSepayWebhookRequest;
 import com.bluemoon.dto.payment.PaymentRequestResponse;
 import com.bluemoon.dto.payment.PaymentResponse;
 import com.bluemoon.dto.payment.SepayWebhookPayload;
@@ -21,7 +20,16 @@ public interface PaymentService {
 
     PaymentResponse recordManualDonationPayment(Long donationCampaignId, ManualPaymentRequest request, Long recordedByAccountId);
 
-    List<PaymentResponse> getAllPayments(UserPrincipal viewer, Long apartmentId, Long obligationId, Long donationCampaignId);
+    default List<PaymentResponse> getAllPayments(UserPrincipal viewer, Long apartmentId, Long obligationId, Long donationCampaignId) {
+        return getAllPayments(viewer, apartmentId, null, obligationId, donationCampaignId);
+    }
+
+    /**
+     * Tra cứu lịch sử nộp tiền. {@code householdId} (chỉ dành cho BQT/NV) giới hạn ở các khoản phí bắt buộc
+     * của hộ gia đình đó; cư dân luôn bị giới hạn theo hộ của chính mình và bỏ qua tham số này.
+     */
+    List<PaymentResponse> getAllPayments(UserPrincipal viewer, Long apartmentId, Long householdId,
+                                         Long obligationId, Long donationCampaignId);
 
     PaymentResponse getPaymentById(UserPrincipal viewer, Long id);
 
@@ -36,8 +44,6 @@ public interface PaymentService {
     PaymentRequestResponse cancelPaymentRequest(Long id, UserPrincipal viewer);
 
     void processWebhook(SepayWebhookPayload payload);
-
-    void processMockWebhook(MockSepayWebhookRequest request);
 
     List<BankTransactionResponse> getAllBankTransactions(String status);
 

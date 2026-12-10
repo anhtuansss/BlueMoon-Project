@@ -40,6 +40,11 @@ class FeeCampaignPreviewServiceTest {
 
     @InjectMocks FeeCampaignServiceImpl service;
 
+    @org.junit.jupiter.api.BeforeEach
+    void everyApartmentHasAHouseholdInThePeriod() {
+        lenient().when(apartmentQueryService.findHouseholdIdForPeriod(any(), any())).thenReturn(Optional.of(1L));
+    }
+
     private static FeeType activeFeeType(Long id, String name, String price) {
         FeeType ft = new FeeType();
         ft.setId(id);

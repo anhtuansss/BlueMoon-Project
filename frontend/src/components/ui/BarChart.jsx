@@ -16,7 +16,7 @@ export function BarChart({ data }) {
         <div className="absolute inset-x-0 top-0 flex h-48 flex-col justify-between">{ticks.map((i) => <i key={i} className="h-px bg-line/70" />)}</div>
         <div className="relative flex">
           {data.map((d) => <div key={d.period} tabIndex={0} aria-label={`${d.period}: phải thu ${format(d.due)} triệu, đã thu ${format(d.paid)} triệu`} className="group relative flex-1 rounded-ui text-center outline-none hover:bg-soft/50 focus-visible:bg-soft/50">
-            <div className="flex h-48 items-end justify-center gap-0.5"><i className="w-4 rounded-t bg-slate-300" style={height(d.due)} /><i className="w-4 rounded-t bg-primary" style={height(d.paid)} /></div>
+            <div className="flex h-48 items-end justify-center gap-0.5"><i className="bm-rise-bar w-4 rounded-t bg-slate-300" style={height(d.due)} /><i className="bm-rise-bar w-4 rounded-t bg-primary" style={height(d.paid)} /></div>
             <span className="mt-2 block">{d.period}</span>
             <div className="pointer-events-none absolute top-2 left-1/2 z-10 hidden -translate-x-1/2 rounded-ui bg-ink px-3 py-2 text-left whitespace-nowrap text-white shadow-lg group-hover:block group-focus-visible:block">
               <b className="block">{d.period}</b>Phải thu: {format(d.due)} triệu<br />Đã thu: {format(d.paid)} triệu

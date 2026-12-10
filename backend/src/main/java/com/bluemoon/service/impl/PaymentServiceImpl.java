@@ -5,7 +5,6 @@ import com.bluemoon.dto.fee.PayableObligationSnapshot;
 import com.bluemoon.dto.payment.BankTransactionResponse;
 import com.bluemoon.dto.payment.CreateDonationPaymentRequestDto;
 import com.bluemoon.dto.payment.ManualPaymentRequest;
-import com.bluemoon.dto.payment.MockSepayWebhookRequest;
 import com.bluemoon.dto.payment.PaymentRequestResponse;
 import com.bluemoon.dto.payment.PaymentResponse;
 import com.bluemoon.dto.payment.SepayWebhookPayload;
@@ -45,11 +44,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
  * F06 — thu tiền thủ công, QR (PaymentRequest), webhook SePay và đối soát.
- * Quy tắc DB cần giữ (schema revised_3): Payment QR phải có payment_request_id; PaymentRequest MATCHED phải có matched_at;
+ * Quy tắc DB cần giữ (schema revised_5): Payment QR phải có payment_request_id; PaymentRequest MATCHED phải có matched_at;
  * BankTransaction MATCHED phải có payment_id (và chỉ khi MATCHED); Payment MANUAL phải có recorded_by.
  */
 @Service
@@ -69,11 +69,6 @@ public class PaymentServiceImpl implements PaymentService {
     private final FeeObligationQueryService feeObligationQueryService;
     private final FeeObligationPaymentService feeObligationPaymentService;
     private final ApartmentQueryService apartmentQueryService;
-
-    /** Chế độ demo: không dùng tài khoản thật, QR chỉ là nhãn minh họa, giao dịch do /mock-webhook tạo ra. */
-    @Value("${sepay.mock-webhook.enabled:false}")
-    private boolean mockMode;
-    private static final String MOCK_ACCOUNT = "MOCK-DEMO";
 
     @Value("${sepay.bank.id:MBBank}")
     private String bankId;
@@ -167,17 +162,11 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<PaymentResponse> getAllPayments(UserPrincipal viewer, Long apartmentId, Long obligationId, Long donationCampaignId) {
-        Long scopedApartment = apartmentId;
-        if (isResident(viewer)) {
-            Long own = residentApartmentId(viewer);
-            if (own == null) {
-                return List.of();
-            }
-            if (apartmentId != null && !apartmentId.equals(own)) {
-                throw scopeForbidden();
-            }
-            scopedApartment = own;
+    public List<PaymentResponse> getAllPayments(UserPrincipal viewer, Long apartmentId, Long householdId,
+                                                Long obligationId, Long donationCampaignId) {
+        boolean resident = isResident(viewer);
+        if (resident && residentApartmentId(viewer) == null) {
+            return List.of();
         }
 
         List<Payment> payments;
@@ -185,14 +174,30 @@ public class PaymentServiceImpl implements PaymentService {
             payments = paymentRepository.findByObligationIdOrderByPaidAtDesc(obligationId);
         } else if (donationCampaignId != null) {
             payments = paymentRepository.findByDonationCampaignIdOrderByPaidAtDesc(donationCampaignId);
-        } else if (scopedApartment != null) {
-            payments = paymentRepository.findByApartmentIdOrderByPaidAtDesc(scopedApartment);
+        } else if (!resident && apartmentId != null) {
+            payments = paymentRepository.findByApartmentIdOrderByPaidAtDesc(apartmentId);
         } else {
             payments = paymentRepository.findAllByOrderByPaidAtDesc();
         }
-        if (scopedApartment != null) {
-            Long apt = scopedApartment;
-            payments = payments.stream().filter(p -> apt.equals(p.getApartmentId())).toList();
+        if (resident) {
+            // Lịch sử của cư dân tính theo hộ: phí bắt buộc của hộ mình, đóng góp của căn hộ mình đang ở.
+            Set<Long> ownObligations = residentObligationIds(viewer);
+            Long ownApartment = residentApartmentId(viewer);
+            payments = payments.stream().filter(p -> residentCanSee(p, ownObligations, ownApartment)).toList();
+        } else {
+            if (apartmentId != null) {
+                payments = payments.stream().filter(p -> apartmentId.equals(p.getApartmentId())).toList();
+            }
+            if (householdId != null) {
+                // Công nợ thuộc hộ gia đình: chỉ lấy các khoản phí bắt buộc của hộ này (đóng góp không thuộc hộ nào)
+                Set<Long> householdObligations = feeObligationQueryService.getObligationsForViewer(viewer, null, null).stream()
+                        .filter(o -> householdId.equals(o.getHouseholdId()))
+                        .map(FeeObligationDto::getId)
+                        .collect(Collectors.toSet());
+                payments = payments.stream()
+                        .filter(p -> p.getObligationId() != null && householdObligations.contains(p.getObligationId()))
+                        .toList();
+            }
         }
         Lookups lookups = new Lookups();
         return payments.stream().map(p -> toResponse(p, lookups)).toList();
@@ -202,7 +207,10 @@ public class PaymentServiceImpl implements PaymentService {
     @Transactional(readOnly = true)
     public PaymentResponse getPaymentById(UserPrincipal viewer, Long id) {
         Payment payment = findPayment(id);
-        assertApartmentAccess(viewer, payment.getApartmentId());
+        if (isResident(viewer)
+                && !residentCanSee(payment, residentObligationIds(viewer), residentApartmentId(viewer))) {
+            throw scopeForbidden();
+        }
         return toResponse(payment, new Lookups());
     }
 
@@ -234,8 +242,10 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public PaymentRequestResponse createFeePaymentRequest(Long obligationId, UserPrincipal viewer) {
+        requireBankConfigured();
         PayableObligationSnapshot obligation = feeObligationQueryService.getPayableObligation(obligationId);
         assertApartmentAccess(viewer, obligation.getApartmentId());
+        assertHouseholdAccess(viewer, obligation.getHouseholdId());
 
         Optional<PaymentRequest> existing = paymentRequestRepository.findByObligationIdAndStatus(obligationId, PaymentRequest.RequestStatus.PENDING);
         if (existing.isPresent()) {
@@ -262,6 +272,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public PaymentRequestResponse createDonationPaymentRequest(Long donationCampaignId, CreateDonationPaymentRequestDto request, UserPrincipal viewer) {
+        requireBankConfigured();
         DonationCampaign campaign = requireActiveDonation(donationCampaignId);
         requireWholeVnd(request.getAmount(), "INVALID_DONATION_AMOUNT");
 
@@ -294,7 +305,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Transactional
     public PaymentRequestResponse getPaymentRequestById(Long id, UserPrincipal viewer) {
         PaymentRequest pr = findRequest(id);
-        assertApartmentAccess(viewer, pr.getApartmentId());
+        assertRequestAccess(viewer, pr);
         expireIfNeeded(pr);
         return toRequestResponse(pr, new Lookups());
     }
@@ -303,7 +314,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Transactional
     public PaymentRequestResponse cancelPaymentRequest(Long id, UserPrincipal viewer) {
         PaymentRequest pr = findRequest(id);
-        assertApartmentAccess(viewer, pr.getApartmentId());
+        assertRequestAccess(viewer, pr);
         expireIfNeeded(pr);
         if (pr.getStatus() != PaymentRequest.RequestStatus.PENDING) {
             throw new AppException("INVALID_REQUEST_STATUS", "Chỉ có thể hủy yêu cầu đang ở trạng thái PENDING", HttpStatus.CONFLICT);
@@ -323,7 +334,7 @@ public class PaymentServiceImpl implements PaymentService {
         ingest(String.valueOf(payload.getId()), payload);
     }
 
-    /** Lưu giao dịch ngân hàng (idempotent theo mã giao dịch) rồi đối soát. Dùng chung cho webhook thật và mock. */
+    /** Lưu giao dịch ngân hàng (idempotent theo mã giao dịch) rồi đối soát. */
     private void ingest(String externalId, SepayWebhookPayload payload) {
         if (bankTransactionRepository.existsByExternalTransactionId(externalId)) {
             log.info("Giao dịch SePay {} đã xử lý, bỏ qua (idempotent)", externalId);
@@ -337,7 +348,7 @@ public class PaymentServiceImpl implements PaymentService {
         BankTransaction tx = new BankTransaction();
         tx.setExternalTransactionId(externalId);
         tx.setGateway(BankTransaction.Gateway.SEPAY);
-        tx.setAccountNumber(payload.getAccountNumber() != null ? payload.getAccountNumber() : "UNKNOWN");
+        tx.setAccountNumber(receivingAccount(payload));
         tx.setAmount(payload.getTransferAmount());
         tx.setDirection("in".equalsIgnoreCase(payload.getTransferType()) ? BankTransaction.Direction.IN : BankTransaction.Direction.OUT);
         tx.setContent(truncate(payload.getContent(), 255));
@@ -348,28 +359,6 @@ public class PaymentServiceImpl implements PaymentService {
         BankTransaction saved = bankTransactionRepository.saveAndFlush(tx);
 
         reconcile(saved);
-    }
-
-    @Override
-    @Transactional
-    public void processMockWebhook(MockSepayWebhookRequest request) {
-        if (bankTransactionRepository.existsByExternalTransactionId(request.getTransactionId())) {
-            throw new AppException("DUPLICATE_TRANSACTION", "Giao dịch kiểm thử " + request.getTransactionId() + " đã tồn tại", HttpStatus.CONFLICT);
-        }
-        SepayWebhookPayload payload = new SepayWebhookPayload();
-        try {
-            payload.setId(Long.parseLong(request.getTransactionId()));
-        } catch (NumberFormatException e) {
-            // mã giao dịch demo dạng chữ (vd "DEMO-1"): vẫn giữ nguyên làm external_transaction_id bên dưới
-        }
-        payload.setGateway("MOCK_SEPAY");
-        payload.setAccountNumber(request.getAccountNumber() != null ? request.getAccountNumber() : expectedAccount());
-        payload.setTransferAmount(request.getAmount());
-        payload.setTransferType("in");
-        payload.setContent(request.getContent());
-        payload.setReferenceCode(request.getReferenceCode());
-        payload.setTransactionDate(LocalDateTime.now().format(SEPAY_TIME));
-        ingest(request.getTransactionId(), payload);
     }
 
     /** Đối soát một giao dịch vừa lưu (RECEIVED). Mọi nhánh đều để lại BankTransaction ở trạng thái cuối. */
@@ -589,8 +578,50 @@ public class PaymentServiceImpl implements PaymentService {
         return scope == null ? null : scope.getApartmentId();
     }
 
+    /** Id các khoản phí thuộc hộ gia đình hiện tại của cư dân (đã lọc theo hộ ở tầng nghĩa vụ phí). */
+    private Set<Long> residentObligationIds(UserPrincipal viewer) {
+        return feeObligationQueryService.getObligationsForViewer(viewer, null, null).stream()
+                .map(FeeObligationDto::getId)
+                .collect(Collectors.toSet());
+    }
+
+    private static boolean residentCanSee(Payment p, Set<Long> ownObligations, Long ownApartment) {
+        if (p.getObligationId() != null) {
+            return ownObligations.contains(p.getObligationId());
+        }
+        return Objects.equals(ownApartment, p.getApartmentId());
+    }
+
+    /**
+     * Quyền xem/hủy yêu cầu QR: QR phí thuộc hộ gia đình nên cư dân chỉ thao tác được với khoản phí của hộ
+     * mình đang ở; QR đóng góp không thuộc hộ nào nên vẫn xét theo căn hộ.
+     */
+    private void assertRequestAccess(UserPrincipal viewer, PaymentRequest pr) {
+        if (!isResident(viewer)) {
+            return;
+        }
+        if (pr.getObligationId() != null) {
+            if (!residentObligationIds(viewer).contains(pr.getObligationId())) {
+                throw scopeForbidden();
+            }
+            return;
+        }
+        assertApartmentAccess(viewer, pr.getApartmentId());
+    }
+
     private void assertApartmentAccess(UserPrincipal viewer, Long apartmentId) {
         if (isResident(viewer) && !Objects.equals(residentApartmentId(viewer), apartmentId)) {
+            throw scopeForbidden();
+        }
+    }
+
+    /** Công nợ thuộc hộ gia đình: cư dân chỉ thanh toán khoản phí của hộ mình đang ở. */
+    private void assertHouseholdAccess(UserPrincipal viewer, Long householdId) {
+        if (!isResident(viewer) || householdId == null) {
+            return;
+        }
+        ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
+        if (scope == null || !Objects.equals(scope.getHouseholdId(), householdId)) {
             throw scopeForbidden();
         }
     }
@@ -659,14 +690,30 @@ public class PaymentServiceImpl implements PaymentService {
         }
     }
 
-    /** Mock mode dùng tài khoản nhận giả cố định (không phải số tài khoản ngân hàng); chạy thật thì dùng cấu hình. */
     private String expectedAccount() {
-        return mockMode ? MOCK_ACCOUNT : bankAccountNumber;
+        return bankAccountNumber == null ? "" : bankAccountNumber.trim();
+    }
+
+    /** Tài khoản nhận tiền: SePay gửi tài khoản chính ở accountNumber và tài khoản ảo (VA) ở subAccount. Ưu tiên cái trùng cấu hình. */
+    private String receivingAccount(SepayWebhookPayload payload) {
+        String expected = expectedAccount();
+        if (!expected.isEmpty() && expected.equals(payload.getSubAccount())) {
+            return payload.getSubAccount();
+        }
+        return payload.getAccountNumber() != null ? payload.getAccountNumber() : "UNKNOWN";
+    }
+
+    /** Không phát hành QR khi chưa cấu hình tài khoản nhận: tiền chuyển vào sẽ không thể đối soát. */
+    private void requireBankConfigured() {
+        if (expectedAccount().isEmpty() || bankAccountName == null || bankAccountName.isBlank()) {
+            throw new AppException("SEPAY_NOT_CONFIGURED",
+                    "Chưa cấu hình tài khoản nhận tiền (SEPAY_BANK_ACCOUNT_NUMBER, SEPAY_BANK_ACCOUNT_NAME)", HttpStatus.SERVICE_UNAVAILABLE);
+        }
     }
 
     private String qrUrl(BigDecimal amount, String reference) {
         return String.format("https://img.vietqr.io/image/%s-%s-compact2.png?amount=%s&addInfo=%s&accountName=%s",
-                bankId, bankAccountNumber, amount.toPlainString(),
+                bankId, expectedAccount(), amount.toPlainString(),
                 URLEncoder.encode(reference, StandardCharsets.UTF_8),
                 URLEncoder.encode(bankAccountName, StandardCharsets.UTF_8));
     }
@@ -744,16 +791,10 @@ public class PaymentServiceImpl implements PaymentService {
         r.setPaymentReference(pr.getPaymentReference());
         r.setStatus(pr.getStatus().name());
         r.setExpiresAt(pr.getExpiresAt());
-        if (mockMode) {
-            // Không trả thông tin ngân hàng nào, không sinh QR thật: người dùng không thể chuyển tiền thật.
-            r.setDemo(true);
-            r.setDemoNotice("DEMO - KHÔNG THANH TOÁN THẬT");
-        } else {
-            r.setBankId(bankId);
-            r.setAccountNumber(bankAccountNumber);
-            r.setAccountName(bankAccountName);
-            r.setQrCodeUrl(qrUrl(pr.getAmount(), pr.getPaymentReference()));
-        }
+        r.setBankId(bankId);
+        r.setAccountNumber(expectedAccount());
+        r.setAccountName(bankAccountName);
+        r.setQrCodeUrl(qrUrl(pr.getAmount(), pr.getPaymentReference()));
         r.setCreatedAt(pr.getCreatedAt());
         return r;
     }

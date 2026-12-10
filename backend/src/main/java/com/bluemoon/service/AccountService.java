@@ -31,6 +31,4 @@ public interface AccountService {
     AccountResponse updateAccountStatus(Long accountId, boolean isActive, Long updatedBy);
 
     AccountResponse updateAccountRole(Long accountId, AccountRole newRole, Long updatedBy);
-
-    void resetPassword(Long accountId, String newPassword, Long updatedBy);
 }

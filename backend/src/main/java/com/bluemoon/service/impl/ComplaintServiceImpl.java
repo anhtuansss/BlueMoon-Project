@@ -5,9 +5,11 @@ import com.bluemoon.dto.complaint.CreateComplaintRequest;
 import com.bluemoon.dto.complaint.UpdateComplaintRequest;
 import com.bluemoon.dto.response.PageResponse;
 import com.bluemoon.entity.Complaint;
+import com.bluemoon.entity.Notification;
 import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.AccountRepository;
 import com.bluemoon.repository.ComplaintRepository;
+import com.bluemoon.repository.NotificationRepository;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ComplaintService;
 import org.springframework.data.domain.PageRequest;
@@ -22,10 +24,14 @@ public class ComplaintServiceImpl implements ComplaintService {
 
     private final ComplaintRepository complaintRepository;
     private final AccountRepository accountRepository;
+    private final NotificationRepository notificationRepository;
 
-    public ComplaintServiceImpl(ComplaintRepository complaintRepository, AccountRepository accountRepository) {
+    public ComplaintServiceImpl(ComplaintRepository complaintRepository,
+                                AccountRepository accountRepository,
+                                NotificationRepository notificationRepository) {
         this.complaintRepository = complaintRepository;
         this.accountRepository = accountRepository;
+        this.notificationRepository = notificationRepository;
     }
 
     @Override
@@ -81,7 +87,23 @@ public class ComplaintServiceImpl implements ComplaintService {
         }
         complaint.setStatus(request.status());
         // flush để updatedAt trong phản hồi là giá trị mới
-        return ComplaintDto.from(complaintRepository.saveAndFlush(complaint));
+        Complaint saved = complaintRepository.saveAndFlush(complaint);
+        if (!response.isEmpty()) {
+            notifyComplainant(saved, response, user);
+        }
+        return ComplaintDto.from(saved);
+    }
+
+    /** Báo cho người gửi khiếu nại khi có phản hồi (loại COMPLAINT_RESPONSE, schema revised_5). */
+    private void notifyComplainant(Complaint complaint, String response, UserPrincipal responder) {
+        Notification notification = new Notification();
+        notification.setAccountId(complaint.getCreatedBy().getAccountId());
+        notification.setComplaintId(complaint.getId());
+        notification.setCreatedBy(responder.getAccountId());
+        notification.setTitle("Phản hồi khiếu nại: " + complaint.getTitle());
+        notification.setContent(response);
+        notification.setNotificationType(Notification.NotificationType.COMPLAINT_RESPONSE);
+        notificationRepository.save(notification);
     }
 
     /** Chỉ BQT/NV được xem toàn bộ; mọi vai trò khác chỉ thấy của mình. */

@@ -19,6 +19,18 @@ public class Notification {
     @Column(name = "obligation_id")
     private Long obligationId;
 
+    /** Khiếu nại liên quan, chỉ có với COMPLAINT_RESPONSE. */
+    @Column(name = "complaint_id")
+    private Long complaintId;
+
+    /** BQT/NV soạn ANNOUNCEMENT; null với thông báo do hệ thống sinh ra. */
+    @Column(name = "created_by")
+    private Long createdBy;
+
+    /** Thời điểm gửi bản email; null nghĩa là chỉ có thông báo trong ứng dụng. */
+    @Column(name = "emailed_at")
+    private LocalDateTime emailedAt;
+
     @Column(name = "title", nullable = false, length = 200)
     private String title;
 
@@ -40,6 +52,8 @@ public class Notification {
         PAYMENT_CONFIRMED,
         PAYMENT_FAILED,
         DONATION_RECEIVED,
+        ANNOUNCEMENT,
+        COMPLAINT_RESPONSE,
         SYSTEM
     }
 
@@ -114,5 +128,29 @@ public class Notification {
 
     public void setReadAt(LocalDateTime readAt) {
         this.readAt = readAt;
+    }
+
+    public Long getComplaintId() {
+        return complaintId;
+    }
+
+    public void setComplaintId(Long complaintId) {
+        this.complaintId = complaintId;
+    }
+
+    public Long getCreatedBy() {
+        return createdBy;
+    }
+
+    public void setCreatedBy(Long createdBy) {
+        this.createdBy = createdBy;
+    }
+
+    public LocalDateTime getEmailedAt() {
+        return emailedAt;
+    }
+
+    public void setEmailedAt(LocalDateTime emailedAt) {
+        this.emailedAt = emailedAt;
     }
 }

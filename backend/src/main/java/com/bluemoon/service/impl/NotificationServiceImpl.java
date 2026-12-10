@@ -135,6 +135,7 @@ public class NotificationServiceImpl implements NotificationService {
             Notification notification = new Notification();
             notification.setAccountId(recipient.getAccountId());
             notification.setObligationId(request.getObligationId());
+            notification.setCreatedBy(sender.getAccountId());
             notification.setTitle(title);
             notification.setContent(content);
             notification.setNotificationType(request.getNotificationType());

@@ -48,6 +48,9 @@ class SecurityRbacTest {
     @MockitoBean
     private AuthService authService;
 
+    @MockitoBean
+    private com.bluemoon.service.PasswordResetService passwordResetService;
+
     private String bqtToken;
     private String nvToken;
     private String residentToken;

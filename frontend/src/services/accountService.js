@@ -35,9 +35,6 @@ export const accountService = {
     return apiClient.patch(`/accounts/${accountId}/role`, { role });
   },
 
-  async resetPassword(accountId, newPassword) {
-    return apiClient.post(`/accounts/${accountId}/reset-password`, { newPassword });
-  },
 };
 
 export default accountService;

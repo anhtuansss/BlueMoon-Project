@@ -32,11 +32,15 @@ export const notificationService = {
   },
 
   async markAsRead(notificationId) {
-    return apiClient.post(`/notifications/${notificationId}/read`, {});
+    const result = await apiClient.post(`/notifications/${notificationId}/read`, {});
+    window.dispatchEvent(new Event('notifications-changed'));
+    return result;
   },
 
   async markAllAsRead() {
-    return apiClient.post('/notifications/read-all', {});
+    const result = await apiClient.post('/notifications/read-all', {});
+    window.dispatchEvent(new Event('notifications-changed'));
+    return result;
   },
 
   async deleteNotification(notificationId) {

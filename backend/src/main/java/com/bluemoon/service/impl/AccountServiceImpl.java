@@ -187,20 +187,6 @@ public class AccountServiceImpl implements AccountService {
         return toResponse(accountRepository.save(account));
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void resetPassword(Long accountId, String newPassword, Long updatedBy) {
-        if (newPassword == null || newPassword.trim().length() < 6) {
-            throw new AppException("INVALID_PASSWORD", "Mật khẩu mới phải có ít nhất 6 ký tự", HttpStatus.BAD_REQUEST);
-        }
-        Account account = accountRepository.findById(accountId)
-                .orElseThrow(() -> new AppException("ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản", HttpStatus.NOT_FOUND));
-
-        account.setPasswordHash(passwordEncoder.encode(newPassword));
-        account.setUpdatedBy(updatedBy);
-        accountRepository.save(account);
-    }
-
     private AccountResponse toResponse(Account account) {
         AccountResponse dto = new AccountResponse();
         dto.setId(account.getAccountId());

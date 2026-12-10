@@ -1,6 +1,9 @@
 package com.bluemoon.controller;
 
 import com.bluemoon.dto.account.ChangePasswordRequest;
+import com.bluemoon.dto.account.ForgotPasswordRequest;
+import com.bluemoon.dto.account.OtpResetPasswordRequest;
+import com.bluemoon.service.PasswordResetService;
 import com.bluemoon.dto.request.LoginRequest;
 import com.bluemoon.dto.response.ApiResponse;
 import com.bluemoon.dto.response.LoginResponse;
@@ -18,9 +21,25 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordResetService passwordResetService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, PasswordResetService passwordResetService) {
         this.authService = authService;
+        this.passwordResetService = passwordResetService;
+    }
+
+    /** Gửi OTP tới email của hồ sơ. Luôn trả cùng một thông báo để không lộ tài khoản nào tồn tại. */
+    @PostMapping("/forgot-password")
+    public ResponseEntity<ApiResponse<Void>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        passwordResetService.requestOtp(request.getUsername());
+        return ResponseEntity.ok(ApiResponse.success(
+                "Nếu tài khoản có email đã đăng ký, mã OTP đã được gửi tới email đó", null));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@Valid @RequestBody OtpResetPasswordRequest request) {
+        passwordResetService.resetPassword(request.getUsername(), request.getOtp(), request.getNewPassword());
+        return ResponseEntity.ok(ApiResponse.success("Đặt lại mật khẩu thành công", null));
     }
 
     @PostMapping("/login")

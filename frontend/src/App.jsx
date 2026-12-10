@@ -73,7 +73,7 @@ export const App = () => (
       <Route
         path="/accounts"
         element={
-          <ProtectedRoute allowedRoles={['BQT']}>
+          <ProtectedRoute allowedRoles={['BQT', 'NV']}>
             <AccountsPage />
           </ProtectedRoute>
         }

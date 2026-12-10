@@ -1,5 +1,13 @@
 -- ============================================================
--- BlueMoon V1 - Database Schema (Revised, MySQL 8 Compatibility Patch)
+-- BlueMoon V1 - Database Schema (Revised 5)
+-- REVISION 4: FeeObligation.household_id (FK -> Household): an obligation is identified by
+--   household + apartment + fee type + fee period.
+-- REVISION 5:
+--   * Account.must_change_password + new table PasswordResetToken (OTP by email).
+--   * Notification: new types ANNOUNCEMENT / COMPLAINT_RESPONSE, created_by, complaint_id, emailed_at.
+--   * ResidentChangeRequest removed from V1 (residents contact BQT/NV; BQT/NV record changes).
+--   * FeeObligation.payment_status no longer stores OVERDUE; use view v_fee_obligation
+--     (effective_status) which derives OVERDUE from due_date.
 -- PATCH NOTICE: MySQL 8.0.16+ compatibility fixes
 -- 11 ON UPDATE CASCADE actions were changed to ON UPDATE RESTRICT
 -- only on FKs whose child columns occur in CHECK constraints or are base
@@ -12,7 +20,8 @@
 --
 -- IMPORTANT:
 -- 1. The DROP DATABASE statement is intentionally commented out.
--- 2. FeeObligation is created per APARTMENT, not per household.
+-- 2. FeeObligation is created for the HOUSEHOLD residing in an APARTMENT during the
+--    fee period (identified by household, apartment, fee type and period via campaign).
 -- 3. Mandatory fee payments are one-time/full payments in V1.
 -- 4. Voluntary donations do not create fee obligations/debt.
 -- 5. Payment records represent actual received payments only.
@@ -56,6 +65,7 @@ CREATE TABLE Account (
     password_hash VARCHAR(255) NOT NULL,
     role ENUM('BQT', 'NV', 'RESIDENT') NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    must_change_password BOOLEAN NOT NULL DEFAULT TRUE COMMENT 'TRUE for an account just issued by BQT/NV; the resident sets a new password at first login',
     created_by BIGINT UNSIGNED NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_by BIGINT UNSIGNED NULL,
@@ -76,10 +86,32 @@ CREATE TABLE Account (
         ON DELETE SET NULL ON UPDATE RESTRICT
 ) ENGINE=InnoDB;
 
+-- One-time password (OTP) for "forgot password". The OTP is sent to Person.email;
+-- only its hash is stored. Backend rules: OTP valid ~10 minutes, at most 5 wrong
+-- attempts (attempt_count), single use (used_at), previous unused tokens are voided
+-- when a new one is requested. The account's Person must have an email address.
+CREATE TABLE PasswordResetToken (
+    token_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    account_id BIGINT UNSIGNED NOT NULL,
+    otp_hash VARCHAR(255) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    attempt_count INT NOT NULL DEFAULT 0,
+    used_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (token_id),
+    KEY idx_password_reset_account_created (account_id, created_at),
+    CONSTRAINT chk_password_reset_attempts CHECK (attempt_count >= 0),
+    CONSTRAINT chk_password_reset_expiry CHECK (expires_at > created_at),
+    CONSTRAINT fk_password_reset_account
+        FOREIGN KEY (account_id) REFERENCES Account (account_id)
+        ON DELETE CASCADE ON UPDATE RESTRICT
+) ENGINE=InnoDB;
+
 -- ============================================================
 -- 2. APARTMENT, HOUSEHOLD AND RESIDENCE HISTORY
--- Household is retained as a supporting resident grouping only.
--- It is NOT the billing entity; mandatory fees are per apartment.
+-- A household is the group of residents living in one apartment. Mandatory fee
+-- obligations belong to the household residing in the apartment during the fee period
+-- (FeeObligation.household_id); the amount is computed from the apartment's data.
 -- ============================================================
 
 CREATE TABLE Apartment (
@@ -179,50 +211,8 @@ CREATE TABLE ResidenceChange (
         ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- Optional resident-submitted request workflow added by agreement.
--- requested_changes stores the proposed field changes as JSON; the backend
--- must validate allowed fields and permissions before applying them.
--- If a request results in a residence event, link the created ResidenceChange.
-CREATE TABLE ResidentChangeRequest (
-    request_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    person_id BIGINT UNSIGNED NOT NULL,
-    requester_account_id BIGINT UNSIGNED NOT NULL,
-    request_type ENUM('PERSONAL_INFO_UPDATE', 'RESIDENCE_CHANGE') NOT NULL,
-    requested_changes JSON NOT NULL,
-    reason TEXT NULL,
-    status ENUM('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
-    reviewed_by BIGINT UNSIGNED NULL,
-    reviewed_at DATETIME NULL,
-    resolution_note TEXT NULL,
-    applied_residence_change_id BIGINT UNSIGNED NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (request_id),
-    UNIQUE KEY uq_request_applied_residence_change (applied_residence_change_id),
-    KEY idx_resident_request_person_created (person_id, created_at),
-    KEY idx_resident_request_status_created (status, created_at),
-    KEY idx_resident_requester (requester_account_id),
-    CONSTRAINT chk_resident_request_review_fields
-        CHECK (
-            (status = 'PENDING' AND reviewed_by IS NULL AND reviewed_at IS NULL)
-            OR
-            (status IN ('APPROVED', 'REJECTED') AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)
-            OR
-            status = 'CANCELLED'
-        ),
-    CONSTRAINT fk_resident_request_person
-        FOREIGN KEY (person_id) REFERENCES Person (person_id)
-        ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT fk_resident_requester_account
-        FOREIGN KEY (requester_account_id) REFERENCES Account (account_id)
-        ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT fk_resident_request_reviewed_by
-        FOREIGN KEY (reviewed_by) REFERENCES Account (account_id)
-        ON DELETE RESTRICT ON UPDATE RESTRICT,
-    CONSTRAINT fk_resident_request_applied_change
-        FOREIGN KEY (applied_residence_change_id) REFERENCES ResidenceChange (residence_change_id)
-        ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB;
+-- NOTE (revision 5): the resident-submitted ResidentChangeRequest workflow is not part of V1.
+-- Residents ask BQT/NV, who record changes (Person data, ResidenceChange) themselves.
 
 -- ============================================================
 -- 3. MANDATORY FEE CAMPAIGNS AND FEE OBLIGATIONS
@@ -270,22 +260,25 @@ CREATE TABLE CollectionCampaign (
         ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- One obligation per apartment for a mandatory fee campaign.
--- Household is deliberately not part of this table to avoid mismatched
--- household_id/apartment_id pairs and to follow the agreed billing scope.
+-- One obligation per apartment (and the household residing there) for a mandatory
+-- fee campaign. household_id is a snapshot of the household living in the apartment
+-- during the fee period. The backend must check that it matches the active
+-- HouseholdApartment row for that apartment (see rule 9 at the end of this file).
 CREATE TABLE FeeObligation (
     obligation_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     campaign_id BIGINT UNSIGNED NOT NULL,
+    household_id BIGINT UNSIGNED NOT NULL,
     apartment_id BIGINT UNSIGNED NOT NULL,
     area_snapshot DECIMAL(10,2) NOT NULL,
     unit_price_snapshot DECIMAL(14,2) NOT NULL,
     amount_due DECIMAL(16,0) NOT NULL,
-    payment_status ENUM('UNPAID', 'PAID', 'OVERDUE', 'CANCELLED') NOT NULL DEFAULT 'UNPAID',
+    payment_status ENUM('UNPAID', 'PAID', 'CANCELLED') NOT NULL DEFAULT 'UNPAID' COMMENT 'OVERDUE is derived: see view v_fee_obligation',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (obligation_id),
     UNIQUE KEY uq_obligation_campaign_apartment (campaign_id, apartment_id),
     UNIQUE KEY uq_obligation_id_apartment (obligation_id, apartment_id),
     KEY idx_obligation_apartment (apartment_id),
+    KEY idx_obligation_household (household_id),
     KEY idx_obligation_status (payment_status),
     CONSTRAINT chk_obligation_area_positive CHECK (area_snapshot > 0),
     CONSTRAINT chk_obligation_unit_price_nonnegative CHECK (unit_price_snapshot >= 0),
@@ -293,10 +286,24 @@ CREATE TABLE FeeObligation (
     CONSTRAINT fk_obligation_campaign
         FOREIGN KEY (campaign_id) REFERENCES CollectionCampaign (campaign_id)
         ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_obligation_household
+        FOREIGN KEY (household_id) REFERENCES Household (household_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_obligation_apartment
         FOREIGN KEY (apartment_id) REFERENCES Apartment (apartment_id)
         ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
+
+-- Read model for fee obligations: OVERDUE is derived (UNPAID and past due_date),
+-- never stored, so it cannot go stale. Use effective_status in lists, reports, reminders.
+CREATE OR REPLACE VIEW v_fee_obligation AS
+SELECT fo.obligation_id, fo.campaign_id, fo.household_id, fo.apartment_id,
+       fo.area_snapshot, fo.unit_price_snapshot, fo.amount_due, fo.payment_status,
+       c.fee_type_id, c.fee_period, c.due_date,
+       CASE WHEN fo.payment_status = 'UNPAID' AND c.due_date < CURDATE()
+            THEN 'OVERDUE' ELSE fo.payment_status END AS effective_status
+FROM FeeObligation fo
+JOIN CollectionCampaign c ON c.campaign_id = fo.campaign_id;
 
 -- ============================================================
 -- 4. VOLUNTARY DONATION CAMPAIGNS
@@ -520,6 +527,9 @@ CREATE TABLE FeeObligationHistory (
 
 -- ============================================================
 -- 7. NOTIFICATION SETTINGS AND NOTIFICATIONS
+-- One Notification row per recipient account. An announcement by BQT/NV creates one row
+-- per target resident account (created_by = the author). complaint_id is set for
+-- COMPLAINT_RESPONSE. Complaint is created below, so its FK is added after that table.
 -- One global settings row is allowed in V1.
 -- ============================================================
 
@@ -549,6 +559,8 @@ CREATE TABLE Notification (
     notification_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     account_id BIGINT UNSIGNED NOT NULL,
     obligation_id BIGINT UNSIGNED NULL,
+    complaint_id BIGINT UNSIGNED NULL,
+    created_by BIGINT UNSIGNED NULL COMMENT 'BQT/NV who wrote an ANNOUNCEMENT; NULL for system-generated',
     title VARCHAR(200) NOT NULL,
     content TEXT NOT NULL,
     notification_type ENUM(
@@ -556,13 +568,18 @@ CREATE TABLE Notification (
         'PAYMENT_CONFIRMED',
         'PAYMENT_FAILED',
         'DONATION_RECEIVED',
+        'ANNOUNCEMENT',
+        'COMPLAINT_RESPONSE',
         'SYSTEM'
     ) NOT NULL,
     sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    emailed_at DATETIME NULL COMMENT 'when the email copy was sent; NULL = in-app only / not sent',
     read_at DATETIME NULL,
     PRIMARY KEY (notification_id),
     KEY idx_notification_account_read_sent (account_id, read_at, sent_at),
     KEY idx_notification_obligation (obligation_id),
+    KEY idx_notification_complaint (complaint_id),
+    KEY idx_notification_created_by (created_by),
     CONSTRAINT chk_notification_read_after_sent
         CHECK (read_at IS NULL OR read_at >= sent_at),
     CONSTRAINT fk_notification_account
@@ -570,7 +587,10 @@ CREATE TABLE Notification (
         ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT fk_notification_obligation
         FOREIGN KEY (obligation_id) REFERENCES FeeObligation (obligation_id)
-        ON DELETE RESTRICT ON UPDATE CASCADE
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_notification_created_by
+        FOREIGN KEY (created_by) REFERENCES Account (account_id)
+        ON DELETE SET NULL ON UPDATE RESTRICT
 ) ENGINE=InnoDB;
 
 -- ============================================================
@@ -607,6 +627,11 @@ CREATE TABLE Complaint (
         ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB;
 
+ALTER TABLE Notification
+    ADD CONSTRAINT fk_notification_complaint
+        FOREIGN KEY (complaint_id) REFERENCES Complaint (complaint_id)
+        ON DELETE SET NULL ON UPDATE RESTRICT;
+
 -- ============================================================
 -- END OF SCHEMA
 --
@@ -615,15 +640,21 @@ CREATE TABLE Complaint (
 -- 1. For mandatory fees, Payment.amount must equal FeeObligation.amount_due.
 -- 2. A CONFIRMED payment for a mandatory obligation changes its status to PAID.
 --    When a payment is reversed, recalculate the obligation status.
--- 3. OVERDUE is derived from due_date and unpaid status; update it via a
---    scheduled job or calculate it in queries. Do not rely on manual entry.
+-- 3. OVERDUE is not stored. Read effective_status from view v_fee_obligation
+--    (UNPAID and due_date < today => OVERDUE) for lists, reports and reminders.
 -- 4. A PaymentRequest must match the same apartment and target as its Payment.
 -- 5. A donation creates no FeeObligation. Payment rows linked to a
 --    DonationCampaign are the actual contributions and are summed for reports.
 -- 6. Validate SePay signature, receiving account, inbound direction, amount,
 --    reference and provider transaction ID before creating a confirmed Payment.
 -- 7. Account-role authorization (BQT/NV/RESIDENT) must be enforced in backend.
+--    Forgot-password: the Person must have an email; send an OTP, store only its hash in
+--    PasswordResetToken; accounts with must_change_password = TRUE must change password first.
 -- 8. Check date-range overlaps in HouseholdPerson/HouseholdApartment and
 --    ResidenceChange in backend transactions; CHECK constraints alone cannot
 --    prevent overlapping intervals across different rows.
+-- 9. FeeObligation.household_id must be the household that resides in apartment_id
+--    during the campaign's fee_period (HouseholdApartment: start_date <= end of period
+--    AND (end_date IS NULL OR end_date >= start of period)). Validate when generating
+--    obligations; payments are linked to that obligation and keep apartment_id for lookup.
 -- ============================================================

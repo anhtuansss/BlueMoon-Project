@@ -72,7 +72,7 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
             throw new AppException("OBLIGATION_CANCELLED", "Đợt thu phí của nghĩa vụ này đã bị hủy", HttpStatus.CONFLICT);
         }
 
-        return new PayableObligationSnapshot(
+        PayableObligationSnapshot snapshot = new PayableObligationSnapshot(
                 obligation.getId(),
                 obligation.getCampaignId(),
                 obligation.getApartmentId(),
@@ -80,6 +80,8 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
                 campaign.getDueDate(),
                 effectiveStatus(obligation, campaign).name()
         );
+        snapshot.setHouseholdId(obligation.getHouseholdId());
+        return snapshot;
     }
 
     @Override
@@ -140,9 +142,10 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
         FeeObligation obligation = findObligationOrThrow(obligationId);
         if (viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole())) {
             ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
-            if (scope.getApartmentId() == null || !scope.getApartmentId().equals(obligation.getApartmentId())) {
+            // Công nợ thuộc hộ gia đình: hộ mới ở cùng căn hộ không được xem nợ của hộ cũ.
+            if (scope.getHouseholdId() == null || !scope.getHouseholdId().equals(obligation.getHouseholdId())) {
                 throw new AppException("RESIDENT_APARTMENT_SCOPE_FORBIDDEN",
-                        "Cư dân chỉ được xem nghĩa vụ phí thuộc căn hộ hiện tại của mình", HttpStatus.FORBIDDEN);
+                        "Cư dân chỉ được xem nghĩa vụ phí thuộc hộ gia đình hiện tại của mình", HttpStatus.FORBIDDEN);
             }
         }
         return mapObligations(List.of(obligation)).getFirst();
@@ -152,6 +155,7 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
     @Transactional(readOnly = true)
     public List<FeeObligationDto> getObligationsForViewer(UserPrincipal viewer, Long campaignId, Long apartmentId) {
         Long scopedApartmentId = apartmentId;
+        Long scopedHouseholdId = null;
         if (viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole())) {
             ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
             Long residentApartmentId = scope.getApartmentId();
@@ -159,14 +163,20 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
                 throw new AppException("RESIDENT_APARTMENT_SCOPE_FORBIDDEN",
                         "Cư dân chỉ được xem nghĩa vụ phí thuộc căn hộ hiện tại của mình", HttpStatus.FORBIDDEN);
             }
-            if (residentApartmentId == null) {
+            if (residentApartmentId == null || scope.getHouseholdId() == null) {
                 return List.of();
             }
-            scopedApartmentId = residentApartmentId;
+            scopedApartmentId = null;
+            scopedHouseholdId = scope.getHouseholdId();
         }
 
         List<FeeObligation> obligations;
-        if (campaignId != null && scopedApartmentId != null) {
+        if (scopedHouseholdId != null) {
+            obligations = campaignId != null
+                    ? feeObligationRepository.findByCampaignIdAndHouseholdId(campaignId, scopedHouseholdId)
+                            .map(List::of).orElse(List.of())
+                    : feeObligationRepository.findByHouseholdId(scopedHouseholdId);
+        } else if (campaignId != null && scopedApartmentId != null) {
             obligations = feeObligationRepository.findByCampaignIdAndApartmentId(campaignId, scopedApartmentId)
                     .map(List::of)
                     .orElse(List.of());
@@ -252,6 +262,7 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
             dto.setId(o.getId());
             dto.setCampaignId(o.getCampaignId());
             dto.setApartmentId(o.getApartmentId());
+            dto.setHouseholdId(o.getHouseholdId());
             dto.setApartmentNumber(apartmentNumbers.get(o.getApartmentId()));
 
             CollectionCampaign campaign = campaignMap.get(o.getCampaignId());

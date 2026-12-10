@@ -10,6 +10,7 @@ import com.bluemoon.dto.response.ResidentDto;
 import com.bluemoon.entity.Household;
 import com.bluemoon.entity.Person;
 import com.bluemoon.exception.AppException;
+import com.bluemoon.repository.AccountRepository;
 import com.bluemoon.repository.ApartmentRepository;
 import com.bluemoon.repository.HouseholdPersonRepository;
 import com.bluemoon.repository.PersonRepository;
@@ -21,6 +22,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,15 +38,21 @@ public class ResidentServiceImpl implements ResidentService {
     private final HouseholdPersonRepository householdPersonRepository;
     private final ApartmentRepository apartmentRepository;
     private final ApartmentQueryService apartmentQueryService;
+    private final AccountRepository accountRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public ResidentServiceImpl(PersonRepository personRepository,
                                HouseholdPersonRepository householdPersonRepository,
                                ApartmentRepository apartmentRepository,
-                               ApartmentQueryService apartmentQueryService) {
+                               ApartmentQueryService apartmentQueryService,
+                               AccountRepository accountRepository,
+                               PasswordEncoder passwordEncoder) {
         this.personRepository = personRepository;
         this.householdPersonRepository = householdPersonRepository;
         this.apartmentRepository = apartmentRepository;
         this.apartmentQueryService = apartmentQueryService;
+        this.accountRepository = accountRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Override
@@ -109,6 +117,10 @@ public class ResidentServiceImpl implements ResidentService {
             person.setPhone(ResidenceSupport.blankToNull(request.getPhone()));
         }
         if (request.getEmail() != null) {
+            if (ResidenceSupport.isResident(viewer)
+                    && !Objects.equals(ResidenceSupport.blankToNull(request.getEmail()), person.getEmail())) {
+                requireCurrentPassword(viewer, request.getCurrentPassword());
+            }
             person.setEmail(ResidenceSupport.blankToNull(request.getEmail()));
         }
         if (request.getIdentityNumber() != null) {
@@ -157,6 +169,18 @@ public class ResidentServiceImpl implements ResidentService {
     private void checkOwnProfile(UserPrincipal viewer, Long personId) {
         if (ResidenceSupport.isResident(viewer) && !Objects.equals(viewer.getPersonId(), personId)) {
             throw ResidenceSupport.scopeForbidden();
+        }
+    }
+
+    /** Đổi email của cư dân phải xác nhận bằng mật khẩu hiện tại, tránh chiếm quyền nhận OTP khi phiên bị lộ. */
+    private void requireCurrentPassword(UserPrincipal viewer, String currentPassword) {
+        boolean ok = currentPassword != null && !currentPassword.isEmpty()
+                && accountRepository.findById(viewer.getAccountId())
+                        .map(a -> passwordEncoder.matches(currentPassword, a.getPasswordHash()))
+                        .orElse(false);
+        if (!ok) {
+            throw new AppException("CURRENT_PASSWORD_REQUIRED",
+                    "Cần nhập đúng mật khẩu hiện tại để đổi email", HttpStatus.FORBIDDEN);
         }
     }
 

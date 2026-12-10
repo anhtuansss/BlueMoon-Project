@@ -1,5 +1,11 @@
 // Định dạng dùng chung cho Tổng quan và Thống kê (F07).
-export const formatMoney = (value) => `${Number(value ?? 0).toLocaleString('vi-VN')} ₫`;
+/** Định dạng tiền VND dùng chung toàn hệ thống: "1.578.500 ₫". Rỗng thành 0, giá trị không phải số giữ nguyên chữ. */
+export const formatMoney = (value) => {
+  if (value === null || value === undefined || value === '') return '0 ₫';
+  const num = Number(value);
+  if (Number.isNaN(num)) return String(value);
+  return `${num.toLocaleString('vi-VN')} ₫`;
+};
 
 export const formatPercent = (value) => `${Number(value ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`;
 

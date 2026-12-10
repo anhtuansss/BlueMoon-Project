@@ -89,7 +89,8 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         validateCampaignDates(request.getCollectionStartDate(), request.getDueDate());
 
         BigDecimal unitPrice = resolveAppliedUnitPrice(request.getCustomUnitPrice(), feeType, viewer);
-        List<BillableApartmentSnapshot> targetApartments = resolveTargetApartments(request.getTarget());
+        List<BillableApartmentSnapshot> targetApartments =
+                resolveBillableApartments(request.getTarget(), request.getFeePeriod());
 
         List<FeeObligationPreviewItemDto> allItems = new ArrayList<>(targetApartments.size());
         BigDecimal totalAmount = BigDecimal.ZERO;
@@ -139,10 +140,12 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         }
 
         BigDecimal unitPrice = resolveAppliedUnitPrice(request.getCustomUnitPrice(), feeType, viewer);
-        List<BillableApartmentSnapshot> targetApartments = resolveTargetApartments(request.getTarget());
+        List<BillableApartmentSnapshot> targetApartments =
+                resolveBillableApartments(request.getTarget(), request.getFeePeriod());
         if (targetApartments.isEmpty()) {
             throw new AppException("NO_ACTIVE_APARTMENTS",
-                    "Không có căn hộ đang hoạt động nào để tạo khoản thu", HttpStatus.UNPROCESSABLE_ENTITY);
+                    "Không có căn hộ nào có hộ gia đình đang ở trong kỳ này để tạo khoản thu",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
         }
 
         Long creatorId = (viewer != null && viewer.getAccountId() != null) ? viewer.getAccountId() : 1L;
@@ -176,7 +179,13 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
 
             FeeObligation obligation = new FeeObligation();
             obligation.setCampaignId(savedCampaign.getId());
-            obligation.setApartmentId(Long.parseLong(apt.getApartmentId()));
+            long apartmentId = Long.parseLong(apt.getApartmentId());
+            obligation.setApartmentId(apartmentId);
+            // Công nợ thuộc hộ gia đình đang ở căn hộ trong kỳ phí (schema revised_5, quy tắc 9).
+            obligation.setHouseholdId(apartmentQueryService.findHouseholdIdForPeriod(apartmentId, request.getFeePeriod())
+                    .orElseThrow(() -> new AppException("HOUSEHOLD_NOT_FOUND_FOR_PERIOD",
+                            "Căn hộ " + apt.getApartmentNumber() + " không có hộ gia đình ở trong kỳ này",
+                            HttpStatus.UNPROCESSABLE_ENTITY)));
             obligation.setAreaSnapshot(areaSnapshot);
             obligation.setUnitPriceSnapshot(unitPrice);
             obligation.setAmountDue(amountDue);
@@ -230,11 +239,11 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
 
         if (viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole())) {
             ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
-            Long residentAptId = scope.getApartmentId();
-            if (residentAptId == null
-                    || feeObligationRepository.findByCampaignIdAndApartmentId(campaignId, residentAptId).isEmpty()) {
+            Long residentHouseholdId = scope.getHouseholdId();
+            if (residentHouseholdId == null
+                    || feeObligationRepository.findByCampaignIdAndHouseholdId(campaignId, residentHouseholdId).isEmpty()) {
                 throw new AppException("RESIDENT_APARTMENT_SCOPE_FORBIDDEN",
-                        "Cư dân chỉ được xem đợt thu áp dụng cho căn hộ hiện tại của mình", HttpStatus.FORBIDDEN);
+                        "Cư dân chỉ được xem đợt thu áp dụng cho hộ gia đình hiện tại của mình", HttpStatus.FORBIDDEN);
             }
         }
 
@@ -335,11 +344,11 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         List<CollectionCampaign> campaigns;
         if (viewer != null && "RESIDENT".equalsIgnoreCase(viewer.getRole())) {
             ResidentApartmentScope scope = apartmentQueryService.getCurrentApartmentForAccount(viewer.getAccountId());
-            Long residentAptId = scope.getApartmentId();
-            if (residentAptId == null) {
+            Long residentHouseholdId = scope.getHouseholdId();
+            if (residentHouseholdId == null) {
                 return List.of();
             }
-            Set<Long> residentCampaignIds = feeObligationRepository.findByApartmentId(residentAptId).stream()
+            Set<Long> residentCampaignIds = feeObligationRepository.findByHouseholdId(residentHouseholdId).stream()
                     .map(FeeObligation::getCampaignId)
                     .collect(Collectors.toSet());
             if (residentCampaignIds.isEmpty()) {
@@ -477,6 +486,14 @@ public class FeeCampaignServiceImpl implements FeeCampaignService {
         }
 
         return normalizedCustom;
+    }
+
+    /** Chỉ căn hộ có hộ gia đình ở trong kỳ phí mới phát sinh khoản thu (nghĩa vụ thuộc hộ gia đình). */
+    private List<BillableApartmentSnapshot> resolveBillableApartments(CampaignTargetDto target, String feePeriod) {
+        return resolveTargetApartments(target).stream()
+                .filter(apt -> apartmentQueryService
+                        .findHouseholdIdForPeriod(Long.parseLong(apt.getApartmentId()), feePeriod).isPresent())
+                .toList();
     }
 
     private List<BillableApartmentSnapshot> resolveTargetApartments(CampaignTargetDto target) {

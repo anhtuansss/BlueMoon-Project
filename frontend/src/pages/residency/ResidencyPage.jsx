@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Badge, Button, Card, Drawer, EmptyState, Field, inputClass, PageHeader, Toast, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, Drawer, EmptyState, Field, inputClass, PageHeader, Toast, useToast, FilterBar, SearchInput } from '../../components/ui'
 import { apartmentService } from '../../services/apartmentService'
 import { authService } from '../../services/authService'
 import { DetailRows, ErrorState, FormModal, LoadingState, PagedTable, SearchPicker } from '../apartments/ListParts'
@@ -44,13 +44,13 @@ function StaffResidency() {
   return <div className="space-y-5">
     <PageHeader title="Quản lý biến động cư trú" description="Lịch sử chuyển đến, chuyển đi, tạm trú và tạm vắng." actions={<Button onClick={() => setCreating(true)}>+ Ghi nhận tạm trú / tạm vắng</Button>} />
     <Alert tone="info" title="Chuyển đến và chuyển đi được ghi tự động">Thêm thành viên hoặc cho chuyển đi tại trang “Hộ gia đình &amp; cư dân”.</Alert>
-    <Card><div className="grid gap-3 p-4 sm:grid-cols-[1fr_220px]">
-      <input aria-label="Tìm theo họ tên hoặc mã căn hộ" value={list.query} onChange={event => list.setQuery(event.target.value)} className={inputClass} placeholder="Tìm theo họ tên hoặc mã căn hộ..." />
-      <select aria-label="Loại biến động" value={changeType} onChange={event => setChangeType(event.target.value)} className={inputClass}>
+    <FilterBar>
+      <SearchInput label="Tìm theo họ tên hoặc mã căn hộ" value={list.query} onChange={list.setQuery} placeholder="Tìm theo họ tên hoặc mã căn hộ..." />
+      <select aria-label="Loại biến động" value={changeType} onChange={event => setChangeType(event.target.value)} className={`${inputClass} sm:w-56`}>
         <option value="">Tất cả loại</option>
         {Object.entries(changeTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-    </div></Card>
+    </FilterBar>
     <PagedTable title="Lịch sử biến động" list={list} rowKey="residenceChangeId" onView={setSelected}
       emptyText={list.query || changeType ? 'Thử thay đổi từ khóa hoặc bộ lọc.' : 'Chưa có biến động nào.'}
       columns={[
@@ -60,14 +60,14 @@ function StaffResidency() {
         { label: 'Ngày hiệu lực', render: row => dateText(row.effectiveFrom) },
         { label: 'Ngày kết thúc', render: changeEndText },
       ]} />
-    <Drawer open={!!selected} title="Chi tiết biến động" onClose={() => setSelected(null)}>
+    <Drawer open={!!selected} title="Chi tiết biến động" onClose={() => setSelected(null)}
+      footer={selected && canEnd(selected) && <Button onClick={() => setEnding(true)}>Ghi nhận ngày kết thúc</Button>}>
       {selected && <div className="space-y-5">
         <DetailRows rows={[
           ['Loại biến động', changeTypeLabels[selected.changeType]], ['Cư dân', selected.personName], ['Căn hộ', selected.apartmentNumber],
           ['Ngày hiệu lực', dateText(selected.effectiveFrom)], ['Ngày kết thúc', changeEndText(selected)], ['Ghi chú', selected.notes],
           ['Thời điểm ghi nhận', new Date(selected.recordedAt).toLocaleString('vi-VN')],
         ]} />
-        {canEnd(selected) && <Button onClick={() => setEnding(true)}>Ghi nhận ngày kết thúc</Button>}
       </div>}
     </Drawer>
     {creating && <ChangeForm onClose={() => setCreating(false)} onSaved={created} />}

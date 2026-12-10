@@ -25,9 +25,6 @@ public class PaymentRequestResponse {
     private String status;
     private LocalDateTime expiresAt;
     private String qrCodeUrl;
-    /** true khi chạy mock mode: QR chỉ để minh họa, không có tài khoản nhận tiền. */
-    private boolean demo;
-    private String demoNotice;
     private String bankId;
     private String accountNumber;
     private String accountName;

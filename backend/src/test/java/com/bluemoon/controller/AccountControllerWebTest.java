@@ -63,6 +63,9 @@ class AccountControllerWebTest {
     @MockitoBean
     private AuthService authService;
 
+    @MockitoBean
+    private com.bluemoon.service.PasswordResetService passwordResetService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -86,9 +89,23 @@ class AccountControllerWebTest {
                 .andExpect(jsonPath("$.error.code", is("UNAUTHORIZED")));
 
         mockMvc.perform(get("/api/v1/accounts")
-                        .header("Authorization", "Bearer " + nvToken))
+                        .header("Authorization", "Bearer " + residentToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code", is("FORBIDDEN")));
+
+        // NV không được tự nâng quyền: chỉ tạo được role RESIDENT
+        mockMvc.perform(post("/api/v1/accounts")
+                        .header("Authorization", "Bearer " + nvToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"personId\":10,\"username\":\"new.admin\",\"password\":\"secret123\",\"role\":\"BQT\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code", is("ROLE_FORBIDDEN")));
+
+        mockMvc.perform(post("/api/v1/accounts")
+                        .header("Authorization", "Bearer " + nvToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"personId\":10,\"username\":\"new.resident\",\"password\":\"secret123\",\"role\":\"RESIDENT\"}"))
+                .andExpect(status().isCreated());
 
         mockMvc.perform(post("/api/v1/accounts")
                         .header("Authorization", "Bearer " + residentToken)
@@ -108,16 +125,10 @@ class AccountControllerWebTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"BQT\"}"))
                 .andExpect(status().isForbidden());
-
-        mockMvc.perform(post("/api/v1/accounts/3/reset-password")
-                        .header("Authorization", "Bearer " + nvToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"newPassword\":\"secret123\"}"))
-                .andExpect(status().isForbidden());
     }
 
     @Test
-    void bqtCanListCreateUpdateStatusRoleAndResetPassword() throws Exception {
+    void bqtCanListCreateUpdateStatusAndRole() throws Exception {
         String bqtToken = tokenFor(1L, "BQT");
 
         AccountResponse acc = new AccountResponse();
@@ -133,7 +144,6 @@ class AccountControllerWebTest {
         when(accountService.createAccount(any(), eq(1L))).thenReturn(acc);
         when(accountService.updateAccountStatus(eq(5L), eq(false), eq(1L))).thenReturn(acc);
         when(accountService.updateAccountRole(eq(5L), eq(AccountRole.BQT), eq(1L))).thenReturn(acc);
-        doNothing().when(accountService).resetPassword(eq(5L), eq("newsecret123"), eq(1L));
 
         mockMvc.perform(get("/api/v1/accounts")
                         .header("Authorization", "Bearer " + bqtToken))
@@ -162,19 +172,12 @@ class AccountControllerWebTest {
                         .content("{\"role\":\"BQT\"}"))
                 .andExpect(status().isOk());
 
+        // BQT/NV không đặt lại mật khẩu hộ: cư dân tự đổi hoặc tự quên mật khẩu bằng OTP
         mockMvc.perform(post("/api/v1/accounts/5/reset-password")
                         .header("Authorization", "Bearer " + bqtToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"newPassword\":\"newsecret123\"}"))
-                .andExpect(status().isOk());
-
-        // Validation sai mật khẩu < 6 ký tự -> 400
-        mockMvc.perform(post("/api/v1/accounts/5/reset-password")
-                        .header("Authorization", "Bearer " + bqtToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"newPassword\":\"123\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code", is("VALIDATION_FAILED")));
+                .andExpect(status().is4xxClientError());
     }
 
     @Test

@@ -16,6 +16,7 @@ import java.util.List;
 
 /**
  * Seeder tài khoản demo cho 3 role BQT, NV, RESIDENT (F01 - W1-04).
+ * Tên đăng nhập trùng database/seed/demo_seed.sql: khi đã chạy seed SQL thì seeder này bỏ qua, không tạo thêm tài khoản.
  * Chỉ liên kết với các Person đã tồn tại trong CSDL, tuyệt đối không tự tạo Person.
  */
 @Component
@@ -47,9 +48,9 @@ public class AccountDataSeeder implements CommandLineRunner {
 
     public void seedDemoAccounts() {
         List<DemoAccountSpec> demoSpecs = List.of(
-                new DemoAccountSpec("bqt.nguyenvan", "bluemoon26", AccountRole.BQT),
-                new DemoAccountSpec("nv.tranbinh", "bluemoon26", AccountRole.NV),
-                new DemoAccountSpec("resident.lehoa", "bluemoon26", AccountRole.RESIDENT)
+                new DemoAccountSpec("bqt.khanh", "bluemoon26", AccountRole.BQT),
+                new DemoAccountSpec("nv.thuha", "bluemoon26", AccountRole.NV),
+                new DemoAccountSpec("cudan.hoang", "bluemoon26", AccountRole.RESIDENT)
         );
 
         List<Person> availablePersons = new ArrayList<>();

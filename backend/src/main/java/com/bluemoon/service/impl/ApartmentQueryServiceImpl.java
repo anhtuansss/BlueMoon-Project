@@ -10,13 +10,16 @@ import com.bluemoon.repository.ApartmentRepository;
 import com.bluemoon.repository.HouseholdApartmentRepository;
 import com.bluemoon.repository.HouseholdPersonRepository;
 import com.bluemoon.service.ApartmentQueryService;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Hợp đồng nội bộ F03 cung cấp cho F05, F06, F07 (API_CONTRACT.md mục 4.1).
@@ -78,13 +81,31 @@ public class ApartmentQueryServiceImpl implements ApartmentQueryService {
         }
 
         Long personId = account.getPerson().getPersonId();
-        Long apartmentId = householdPersonRepository.findByPerson_PersonIdAndEndDateIsNull(personId)
+        Long apartmentId = null;
+        Long householdId = null;
+        var assignment = householdPersonRepository.findByPerson_PersonIdAndEndDateIsNull(personId)
                 .flatMap(membership -> householdApartmentRepository
-                        .findActiveByHouseholdId(membership.getHousehold().getHouseholdId()))
-                .map(assignment -> assignment.getApartment().getApartmentId())
-                .orElse(null);
+                        .findActiveByHouseholdId(membership.getHousehold().getHouseholdId()));
+        if (assignment.isPresent()) {
+            apartmentId = assignment.get().getApartment().getApartmentId();
+            householdId = assignment.get().getHousehold().getHouseholdId();
+        }
 
-        return new ResidentApartmentScope(accountId, personId, apartmentId);
+        return new ResidentApartmentScope(accountId, personId, apartmentId, householdId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Long> findHouseholdIdForPeriod(Long apartmentId, String feePeriod) {
+        YearMonth period;
+        try {
+            period = YearMonth.parse(feePeriod);
+        } catch (DateTimeParseException | NullPointerException e) {
+            return Optional.empty();
+        }
+        LocalDate start = period.atDay(1);
+        LocalDate end = period.atEndOfMonth();
+        return householdApartmentRepository.findHouseholdIdsInPeriod(apartmentId, start, end).stream().findFirst();
     }
 
     private BillableApartmentSnapshot toSnapshot(Apartment apartment) {

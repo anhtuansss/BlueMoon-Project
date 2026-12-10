@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Alert, Button, Card, EmptyState, Icon, inputClass, Modal } from '../../components/ui'
+import { DataTable } from '../../components/ui/DataTable'
+import { Alert, Button, Card, EmptyState, Icon, inputClass, Modal, TableSkeleton } from '../../components/ui'
 import { changeEndText, changeTypeLabels, dateText, useAsync, useDebounced } from './listUtils'
 
 export function LoadingState() {
-  return <p role="status" className="p-10 text-center text-sm text-mute">Đang tải dữ liệu...</p>
+  return <TableSkeleton rows={4} cols={5} />
 }
 
 export function ErrorState({ message, onRetry }) {
@@ -27,10 +28,9 @@ export function PagedTable({ title, list, columns, rowKey, onView, emptyText }) 
     {loading && <LoadingState />}
     {error && <ErrorState message={error} onRetry={reload} />}
     {data && data.items.length === 0 && <EmptyState title="Không có dữ liệu" text={emptyText} />}
-    {data && data.items.length > 0 && <div className="overflow-x-auto"><table className="min-w-full text-left text-sm">
-      <thead className="bg-canvas text-xs uppercase text-mute"><tr>{columns.map(column => <th className="px-4 py-3 font-semibold" key={column.label}>{column.label}</th>)}<th className="px-4 py-3">Thao tác</th></tr></thead>
-      <tbody>{data.items.map(row => <tr key={row[rowKey]} className="border-t border-line hover:bg-canvas">{columns.map(column => <td className="whitespace-nowrap px-4 py-3" key={column.label}>{column.render(row)}</td>)}<td className="px-4 py-3"><Button size="sm" variant="ghost" onClick={() => onView(row)}>Xem</Button></td></tr>)}</tbody>
-    </table></div>}
+    {data && data.items.length > 0 && <DataTable label={title} rows={data.items} rowKey={rowKey}
+      columns={[...columns.map((column, index) => ({ id: column.label, label: column.label, primary: index === 0, nowrap: true, render: column.render })),
+        { id: 'view', actions: true, render: row => <Button size="sm" variant="ghost" onClick={() => onView(row)}>Xem</Button> }]} />}
     {data && (data.totalPages > 1 || page > 0) && <div className="flex items-center justify-end gap-3 border-t border-line px-4 py-3 text-sm">
       <Button size="sm" variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Trước</Button>
       <span className="text-mute">Trang {page + 1}/{Math.max(data.totalPages, 1)}</span>
@@ -40,7 +40,7 @@ export function PagedTable({ title, list, columns, rowKey, onView, emptyText }) 
 }
 
 export function DetailRows({ rows }) {
-  return <div className="space-y-4">{rows.map(([label, value]) => <div className="border-b border-line pb-3" key={label}><p className="text-xs font-semibold uppercase text-mute">{label}</p><div className="mt-1 text-sm font-medium">{value || '—'}</div></div>)}</div>
+  return <dl className="divide-y divide-line border-y border-line text-sm">{rows.map(([label, value]) => <div className="grid gap-1 py-2.5 sm:grid-cols-[9rem_1fr] sm:gap-4" key={label}><dt className="text-mute">{label}</dt><dd className="min-w-0 break-words font-medium text-ink">{value || '—'}</dd></div>)}</dl>
 }
 
 /** Thành viên hiện tại của hộ đang ở một căn hộ. `version` đổi thì tải lại. */

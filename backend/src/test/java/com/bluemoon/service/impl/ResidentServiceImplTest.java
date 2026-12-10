@@ -30,6 +30,8 @@ class ResidentServiceImplTest {
     @Mock HouseholdPersonRepository householdPersonRepository;
     @Mock ApartmentRepository apartmentRepository;
     @Mock ApartmentQueryService apartmentQueryService;
+    @Mock com.bluemoon.repository.AccountRepository accountRepository;
+    @Mock org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     @InjectMocks ResidentServiceImpl service;
 
     private final UserPrincipal staff = new UserPrincipal(1L, 1L, "nv", "", "NV");
@@ -59,6 +61,32 @@ class ResidentServiceImplTest {
         assertEquals("0911111111", person.getPhone());
         assertEquals("a@example.com", person.getEmail());
         assertEquals("001", person.getIdentityNumber());
+    }
+
+    @Test
+    void residentChangingEmailNeedsCurrentPassword() {
+        Person person = ownProfile();
+        UpdateResidentRequest noPassword = new UpdateResidentRequest(null, null, "moi@example.com", null);
+
+        AppException ex = assertThrows(AppException.class, () -> service.updateResident(resident, 20L, noPassword));
+        assertEquals("CURRENT_PASSWORD_REQUIRED", ex.getErrorCode());
+        assertEquals("a@example.com", person.getEmail());
+
+        com.bluemoon.entity.Account account = new com.bluemoon.entity.Account();
+        account.setPasswordHash("hash");
+        when(accountRepository.findById(2L)).thenReturn(Optional.of(account));
+        when(passwordEncoder.matches("sai", "hash")).thenReturn(false);
+        when(passwordEncoder.matches("dung", "hash")).thenReturn(true);
+
+        UpdateResidentRequest wrong = new UpdateResidentRequest(null, null, "moi@example.com", null);
+        wrong.setCurrentPassword("sai");
+        assertThrows(AppException.class, () -> service.updateResident(resident, 20L, wrong));
+        assertEquals("a@example.com", person.getEmail());
+
+        UpdateResidentRequest right = new UpdateResidentRequest(null, null, "moi@example.com", null);
+        right.setCurrentPassword("dung");
+        service.updateResident(resident, 20L, right);
+        assertEquals("moi@example.com", person.getEmail());
     }
 
     @Test

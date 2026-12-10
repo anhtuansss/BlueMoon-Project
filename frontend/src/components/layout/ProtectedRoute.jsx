@@ -21,11 +21,11 @@ export function ProtectedRoute({ children, allowedRoles }) {
       const homeRoute = authService.getHomeRoute(currentRole);
       return (
         <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
-          <h2 className="text-2xl font-bold text-red-600 mb-2">403 - Không có quyền truy cập</h2>
-          <p className="text-gray-600 mb-4">
+          <h2 className="mb-2 text-2xl font-bold text-bad">Bạn không có quyền truy cập</h2>
+          <p className="mb-4 text-mute">
             Tài khoản của bạn ({currentRole || 'Khách'}) không có quyền truy cập chức năng này.
           </p>
-          <Link to={homeRoute} className="px-4 py-2 bg-primary text-white rounded-ui hover:bg-blue-700">
+          <Link to={homeRoute} className="rounded-ui bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1f3bb3]">
             Về trang chính
           </Link>
         </div>

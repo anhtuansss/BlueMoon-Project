@@ -77,6 +77,7 @@ class ApartmentQueryServiceImplTest {
         apartment.setApartmentId(5L);
         HouseholdApartment assignment = new HouseholdApartment();
         assignment.setApartment(apartment);
+        assignment.setHousehold(household);
         when(householdPersonRepository.findByPerson_PersonIdAndEndDateIsNull(20L))
                 .thenReturn(Optional.of(membership));
         when(householdApartmentRepository.findActiveByHouseholdId(7L)).thenReturn(Optional.of(assignment));

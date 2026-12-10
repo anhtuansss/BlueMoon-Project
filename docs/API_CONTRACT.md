@@ -1,11 +1,11 @@
 # BlueMoon V1 — API Contract F03–F05–F06–F07
 
-> **Tài liệu cho AI coding agent và thành viên triển khai.** Đọc file này cùng `BlueMoonV1_schema_revised_3.sql` trước khi code. Đây là contract tích hợp giữa các module, không phải tài liệu hướng dẫn kiến trúc tổng thể.
+> **Tài liệu cho AI coding agent và thành viên triển khai.** Đọc file này cùng `BlueMoonV1_schema_revised_5.sql` trước khi code. Đây là contract tích hợp giữa các module, không phải tài liệu hướng dẫn kiến trúc tổng thể.
 
 ## 1. Quy tắc bắt buộc khi vibecode
 
 1. **Không tự ý đổi** tên bảng/cột, enum, endpoint, request/response field hoặc business rule trong file này.
-2. Database baseline là `BlueMoonV1_schema_revised_3.sql`. Không tạo lại bảng hoặc thêm field nếu schema chưa có; nếu thật sự cần thay đổi, đề xuất migration và cập nhật contract trước.
+2. Database baseline là `BlueMoonV1_schema_revised_5.sql`. Không tạo lại bảng hoặc thêm field nếu schema chưa có; nếu thật sự cần thay đổi, đề xuất migration và cập nhật contract trước.
 3. Backend là **Spring Boot modular monolith**. Module gọi nhau qua service/interface nội bộ, không gọi HTTP đến chính backend.
 4. Không query hoặc sửa trực tiếp bảng do module khác sở hữu. Dùng service contract ở mục 6.
 5. Không hard-code tài khoản ngân hàng, JWT secret, SePay credential hoặc dữ liệu cá nhân thật.
@@ -371,12 +371,13 @@ Công thức và quy tắc bắt buộc:
 | POST | `/auth/logout` | BQT, NV, RESIDENT | Đưa JWT hiện tại vào blacklist |
 | GET | `/auth/me` | BQT, NV, RESIDENT | Thông tin tài khoản đang đăng nhập |
 | POST | `/auth/change-password` | BQT, NV, RESIDENT | Đổi mật khẩu của chính mình: `{ currentPassword, newPassword }` |
+| POST | `/auth/forgot-password` | Công khai | Quên mật khẩu: `{ username }`. Luôn trả cùng thông báo (không lộ tài khoản có tồn tại); OTP 6 số gửi tới email hồ sơ, hiệu lực 10 phút |
+| POST | `/auth/reset-password` | Công khai | Đặt lại bằng OTP: `{ username, otp, newPassword }`. Tối đa 5 lần nhập sai, mỗi OTP dùng một lần |
 | GET | `/accounts` | Chỉ BQT | Danh sách tài khoản; lọc `keyword`, `role`, `isActive`; phân trang `page`, `size` |
 | GET | `/accounts/{accountId}` | Chỉ BQT | Chi tiết tài khoản |
 | POST | `/accounts` | Chỉ BQT | Tạo tài khoản: `{ personId, username, password, role }` |
 | PATCH | `/accounts/{accountId}/status` | Chỉ BQT | Khóa/mở tài khoản: `{ isActive }` (không tự khóa mình hoặc BQT active cuối cùng) |
 | PATCH | `/accounts/{accountId}/role` | Chỉ BQT | Gán vai trò: `{ role }` (không tự đổi vai trò mình hoặc hạ BQT active cuối cùng) |
-| POST | `/accounts/{accountId}/reset-password` | Chỉ BQT | Đặt lại mật khẩu: `{ newPassword }` |
 
 ### 4.6. F08 — Thông báo và cài đặt nhắc phí (Nguyên)
 
@@ -460,7 +461,9 @@ Service nội bộ tối thiểu:
 
 ## 8. Baseline cần nhớ
 
-- Database: `BlueMoonV1_schema_revised_3.sql`.
+- Database: `BlueMoonV1_schema_revised_5.sql`.
 - ERD: ERD đã được nhóm chốt.
 - Requirement: BlueMoon SRS v1.1 và file phân chia công việc.
 - Nếu tài liệu mâu thuẫn: ưu tiên quyết định nghiệp vụ đã chốt trong SRS/nhóm; schema là baseline triển khai hiện tại. Nếu cần đổi schema, phải tạo migration và cập nhật file này trước khi code tiếp.
+
+> **Schema r5:** `LoginResponse` có thêm `mustChangePassword` (đăng nhập lần đầu phải tự đổi mật khẩu); BQT/NV không đặt lại mật khẩu của cư dân. `FeeObligation` gắn `householdId` (hộ đang ở căn hộ trong kỳ thu). DB cũ chạy `database/migrations/r3_to_r5.sql`.

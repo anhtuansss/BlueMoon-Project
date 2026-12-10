@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Badge, Button, Card, Drawer, Field, inputClass, PageHeader, Toast, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Drawer, Field, inputClass, PageHeader, Toast, useToast, FilterBar, SearchInput } from '../../components/ui'
 import { authService } from '../../services/authService'
 import { complaintService } from '../../services/complaintService'
 import { DetailRows, FormModal, PagedTable } from '../apartments/ListParts'
@@ -35,13 +35,13 @@ export function IssuesPage() {
       title={isResident ? 'Phản ánh của tôi' : 'Quản lý phản ánh'}
       description={isResident ? 'Gửi phản ánh và theo dõi phản hồi từ ban quản lý.' : 'Tiếp nhận, xử lý và phản hồi phản ánh của cư dân.'}
       actions={isResident && <Button onClick={() => setCreating(true)}>+ Gửi phản ánh</Button>} />
-    <Card><div className="grid gap-3 p-4 sm:grid-cols-[1fr_220px]">
-      <input aria-label="Tìm phản ánh" value={list.query} onChange={event => list.setQuery(event.target.value)} className={inputClass} placeholder={isResident ? 'Tìm theo tiêu đề...' : 'Tìm theo tiêu đề hoặc người gửi...'} />
-      <select aria-label="Trạng thái" value={status} onChange={event => setStatus(event.target.value)} className={inputClass}>
+    <FilterBar>
+      <SearchInput label="Tìm phản ánh" value={list.query} onChange={list.setQuery} placeholder={isResident ? 'Tìm theo tiêu đề...' : 'Tìm theo tiêu đề hoặc người gửi...'} />
+      <select aria-label="Trạng thái" value={status} onChange={event => setStatus(event.target.value)} className={`${inputClass} sm:w-56`}>
         <option value="">Tất cả trạng thái</option>
         {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-    </div></Card>
+    </FilterBar>
     <PagedTable title="Danh sách phản ánh" list={list} rowKey="complaintId" onView={setSelected}
       emptyText={list.query || status ? 'Thử thay đổi từ khóa hoặc bộ lọc.' : 'Chưa có phản ánh nào.'}
       columns={[
@@ -50,7 +50,8 @@ export function IssuesPage() {
         { label: 'Ngày gửi', render: row => timeText(row.createdAt) },
         { label: 'Trạng thái', render: row => <Badge value={statusLabels[row.status]} /> },
       ]} />
-    <Drawer open={!!selected} title="Chi tiết phản ánh" onClose={() => setSelected(null)}>
+    <Drawer open={!!selected} title="Chi tiết phản ánh" onClose={() => setSelected(null)}
+      footer={!isResident && selected && selected.status !== 'RESOLVED' && <Button onClick={() => setProcessing(true)}>Xử lý phản ánh</Button>}>
       {selected && <div className="space-y-5">
         <DetailRows rows={[
           ['Tiêu đề', selected.title],
@@ -63,7 +64,6 @@ export function IssuesPage() {
             : 'Chưa có phản hồi'],
           ...(selected.respondedAt ? [['Người phản hồi', `${selected.respondedByName} · ${timeText(selected.respondedAt)}`]] : []),
         ]} />
-        {!isResident && selected.status !== 'RESOLVED' && <Button onClick={() => setProcessing(true)}>Xử lý phản ánh</Button>}
       </div>}
     </Drawer>
     {creating && <CreateForm onClose={() => setCreating(false)} onSaved={created} />}

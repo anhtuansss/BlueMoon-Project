@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -6,6 +6,8 @@ import {
   Card,
   Drawer,
   EmptyState,
+  Tabs,
+  TableSkeleton,
   Field,
   inputClass,
   Modal,
@@ -13,16 +15,14 @@ import {
   Toast,
   useToast,
 } from '../../components/ui';
+import { DataTable } from '../../components/ui/DataTable';
+import { formatMoney } from '../reports/reportFormat';
 import { feeService } from '../../services/feeService';
 import { apartmentService } from '../../services/apartmentService';
+import { DonationPaymentModal } from './DonationPaymentModal';
 import { authService } from '../../services/authService';
 
-const formatCurrency = (val) => {
-  if (val === null || val === undefined || val === '') return '0 ₫';
-  const num = Number(val);
-  if (Number.isNaN(num)) return String(val);
-  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(num);
-};
+const formatCurrency = formatMoney;
 
 const formatNumber = (val) => {
   if (val === null || val === undefined || val === '') return '0';
@@ -116,6 +116,7 @@ export function FeesPage() {
   const [filterCampaignStatus, setFilterCampaignStatus] = useState('');
 
   // --- Tab 2: Chiến dịch đóng góp tự nguyện ---
+  const [donationPayment, setDonationPayment] = useState(null); // { campaign, mode }
   const [donations, setDonations] = useState([]);
   const [donationsLoading, setDonationsLoading] = useState(false);
   const [donationsError, setDonationsError] = useState('');
@@ -210,7 +211,12 @@ export function FeesPage() {
     }
   }, [isStaff]);
 
+  // Mỗi lần tải có một số thứ tự; phản hồi của lần cũ về sau lần mới thì bị bỏ qua.
+  const campaignsRequest = useRef(0);
+  const donationsRequest = useRef(0);
+
   const loadFeeCampaigns = useCallback(async () => {
+    const requestId = ++campaignsRequest.current;
     setCampaignsLoading(true);
     setCampaignsError('');
     try {
@@ -221,16 +227,19 @@ export function FeesPage() {
         page: 0,
         size: 50,
       });
+      if (requestId !== campaignsRequest.current) return;
       const rows = Array.isArray(res) ? res : res?.items || [];
       setCampaigns(rows);
     } catch (err) {
+      if (requestId !== campaignsRequest.current) return;
       setCampaignsError(err.message || 'Không thể tải danh sách đợt thu phí.');
     } finally {
-      setCampaignsLoading(false);
+      if (requestId === campaignsRequest.current) setCampaignsLoading(false);
     }
   }, [filterFeeTypeId, filterPeriod, filterCampaignStatus]);
 
   const loadDonationCampaigns = useCallback(async () => {
+    const requestId = ++donationsRequest.current;
     setDonationsLoading(true);
     setDonationsError('');
     try {
@@ -239,12 +248,14 @@ export function FeesPage() {
         page: 0,
         size: 50,
       });
+      if (requestId !== donationsRequest.current) return;
       const rows = Array.isArray(res) ? res : res?.items || [];
       setDonations(rows);
     } catch (err) {
+      if (requestId !== donationsRequest.current) return;
       setDonationsError(err.message || 'Không thể tải danh sách đợt đóng góp tự nguyện.');
     } finally {
-      setDonationsLoading(false);
+      if (requestId === donationsRequest.current) setDonationsLoading(false);
     }
   }, [filterDonationStatus]);
 
@@ -612,50 +623,28 @@ export function FeesPage() {
       />
 
       {/* Thanh chuyển Tab */}
-      <div className="flex flex-wrap w-fit gap-1 rounded-ui border border-line bg-surface p-1">
-        <button
-          type="button"
-          onClick={() => setActiveTab('campaigns')}
-          className={`rounded-ui px-4 py-2 text-sm font-semibold transition ${
-            activeTab === 'campaigns' ? 'bg-soft text-soft-ink' : 'text-mute hover:text-ink'
-          }`}
-        >
-          Đợt thu phí bắt buộc ({campaigns.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('donations')}
-          className={`rounded-ui px-4 py-2 text-sm font-semibold transition ${
-            activeTab === 'donations' ? 'bg-soft text-soft-ink' : 'text-mute hover:text-ink'
-          }`}
-        >
-          Đóng góp tự nguyện ({donations.length})
-        </button>
-        {isStaff && (
-          <button
-            type="button"
-            onClick={() => {
-              setCreateError('');
-              setActiveTab('create');
-            }}
-            className={`rounded-ui px-4 py-2 text-sm font-semibold transition ${
-              activeTab === 'create' ? 'bg-soft text-soft-ink' : 'text-mute hover:text-ink'
-            }`}
-          >
-            Tạo khoản thu mới
-          </button>
-        )}
-      </div>
+      <Tabs
+        value={activeTab}
+        onChange={(id) => {
+          if (id === 'create') setCreateError('');
+          setActiveTab(id);
+        }}
+        items={[
+          { id: 'campaigns', label: `Đợt thu phí bắt buộc (${campaigns.length})` },
+          { id: 'donations', label: `Đóng góp tự nguyện (${donations.length})` },
+          ...(isStaff ? [{ id: 'create', label: 'Tạo khoản thu mới' }] : []),
+        ]}
+      />
 
       {/* ==================== TAB 1: ĐỢT THU PHÍ BẮT BUỘC ==================== */}
       {activeTab === 'campaigns' && (
         <div className="space-y-4">
-          <Card>
-            <div className="grid gap-3 p-4 sm:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-4">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-mute">Kỳ thu (YYYY-MM)</label>
                 <input
                   type="month"
+                  aria-label="Kỳ thu"
                   value={filterPeriod}
                   onChange={(e) => setFilterPeriod(e.target.value)}
                   className={inputClass}
@@ -665,6 +654,7 @@ export function FeesPage() {
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-mute">Loại phí</label>
                   <select
+                    aria-label="Loại phí"
                     value={filterFeeTypeId}
                     onChange={(e) => setFilterFeeTypeId(e.target.value)}
                     className={inputClass}
@@ -681,6 +671,7 @@ export function FeesPage() {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-mute">Trạng thái</label>
                 <select
+                  aria-label="Trạng thái"
                   value={filterCampaignStatus}
                   onChange={(e) => setFilterCampaignStatus(e.target.value)}
                   className={inputClass}
@@ -706,8 +697,7 @@ export function FeesPage() {
                   Làm mới
                 </Button>
               </div>
-            </div>
-          </Card>
+          </div>
 
           {campaignsError && (
             <Alert tone="bad" title="Lỗi tải danh sách đợt thu phí">
@@ -717,7 +707,7 @@ export function FeesPage() {
 
           <Card title="Danh sách đợt thu phí bắt buộc">
             {campaignsLoading ? (
-              <div className="p-8 text-center text-sm text-mute">Đang tải danh sách đợt thu phí...</div>
+              <TableSkeleton rows={3} cols={6} />
             ) : campaigns.length === 0 ? (
               <EmptyState
                 title="Chưa có đợt thu phí nào"
@@ -728,67 +718,46 @@ export function FeesPage() {
                 }
               />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-canvas text-xs uppercase text-mute">
-                    <tr>
-                      <th className="px-4 py-3">Mã</th>
-                      <th className="px-4 py-3">Tên đợt thu</th>
-                      <th className="px-4 py-3">Loại phí</th>
-                      <th className="px-4 py-3">Kỳ thu</th>
-                      <th className="px-4 py-3">Đơn giá</th>
-                      <th className="px-4 py-3">Hạn nộp</th>
-                      <th className="px-4 py-3">Số căn</th>
-                      <th className="px-4 py-3">Tổng phải thu</th>
-                      <th className="px-4 py-3">Trạng thái</th>
-                      <th className="px-4 py-3 text-right">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {campaigns.map((c) => (
-                      <tr key={c.id} className="border-t border-line hover:bg-canvas/50">
-                        <td className="px-4 py-3 font-semibold tabular-nums">#{c.id}</td>
-                        <td className="px-4 py-3 font-semibold text-ink">
-                          {c.campaignName || c.title}
-                          {c.description && (
-                            <p className="mt-0.5 text-xs font-normal text-mute line-clamp-1">{c.description}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">{c.feeTypeName || '—'}</td>
-                        <td className="px-4 py-3 tabular-nums">{c.feePeriod || c.cyclePeriod}</td>
-                        <td className="px-4 py-3 tabular-nums">{formatCurrency(c.appliedUnitPrice)}/m²</td>
-                        <td className="px-4 py-3 tabular-nums">{formatDate(c.dueDate)}</td>
-                        <td className="px-4 py-3 tabular-nums">{c.totalApartments ?? c.apartmentCount ?? 0}</td>
-                        <td className="px-4 py-3 font-semibold tabular-nums">{formatCurrency(c.totalAmount)}</td>
-                        <td className="px-4 py-3">
-                          <Badge value={campaignStatusLabel(c.status)} />
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex flex-wrap justify-end gap-1.5">
-                            <Button size="sm" variant="secondary" onClick={() => openCampaignDetails(c)}>
-                              Chi tiết
-                            </Button>
-                            {isStaff && c.status !== 'CANCELLED' && (
-                              <Button size="sm" variant="secondary" onClick={() => openEditCampaignModal(c)}>
-                                Sửa
-                              </Button>
-                            )}
-                            {isBqt && c.status !== 'CANCELLED' && (
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                onClick={() => requestLifecycleAction('CANCEL_FEE', c)}
-                              >
-                                Hủy đợt
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                label="Danh sách đợt thu phí bắt buộc"
+                rows={campaigns}
+                rowKey="id"
+                columns={[
+                  { id: 'name', label: 'Tên đợt thu', primary: true, className: 'min-w-[160px]', render: (c) => (
+                    <>
+                      <span className="font-semibold text-ink">{c.campaignName || c.title}</span>
+                      <span className="ml-2 text-xs font-normal tabular-nums text-mute">#{c.id}</span>
+                      {c.description && <p className="mt-0.5 line-clamp-1 text-xs font-normal text-mute">{c.description}</p>}
+                    </>
+                  ) },
+                  { id: 'type', label: 'Loại phí', render: (c) => c.feeTypeName || '—' },
+                  { id: 'period', label: 'Kỳ thu', nowrap: true, className: 'tabular-nums', render: (c) => (
+                    <>
+                      {c.feePeriod || c.cyclePeriod}
+                      <span className="block text-xs text-mute">Hạn {formatDate(c.dueDate)}</span>
+                    </>
+                  ) },
+                  { id: 'unit', label: 'Đơn giá', nowrap: true, align: 'right', className: 'tabular-nums', render: (c) => `${formatCurrency(c.appliedUnitPrice)}/m²` },
+                  { id: 'total', label: 'Tổng phải thu', nowrap: true, align: 'right', className: 'tabular-nums', render: (c) => (
+                    <>
+                      <span className="font-semibold">{formatCurrency(c.totalAmount)}</span>
+                      <span className="block text-xs text-mute">{c.totalApartments ?? c.apartmentCount ?? 0} hộ</span>
+                    </>
+                  ) },
+                  { id: 'status', label: 'Trạng thái', nowrap: true, render: (c) => <Badge value={campaignStatusLabel(c.status)} /> },
+                  { id: 'actions', actions: true, render: (c) => (
+                    <>
+                      <Button size="sm" variant="secondary" onClick={() => openCampaignDetails(c)}>Chi tiết</Button>
+                      {isStaff && c.status !== 'CANCELLED' && (
+                        <Button size="sm" variant="secondary" onClick={() => openEditCampaignModal(c)}>Sửa</Button>
+                      )}
+                      {isBqt && c.status !== 'CANCELLED' && (
+                        <Button size="sm" variant="danger" onClick={() => requestLifecycleAction('CANCEL_FEE', c)}>Hủy đợt</Button>
+                      )}
+                    </>
+                  ) },
+                ]}
+              />
             )}
           </Card>
         </div>
@@ -827,7 +796,7 @@ export function FeesPage() {
 
           <Card title="Danh sách chiến dịch đóng góp tự nguyện">
             {donationsLoading ? (
-              <div className="p-8 text-center text-sm text-mute">Đang tải danh sách chiến dịch đóng góp...</div>
+              <TableSkeleton rows={3} cols={5} />
             ) : donations.length === 0 ? (
               <EmptyState
                 title="Chưa có chiến dịch đóng góp nào"
@@ -838,76 +807,46 @@ export function FeesPage() {
                 }
               />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-canvas text-xs uppercase text-mute">
-                    <tr>
-                      <th className="px-4 py-3">Mã</th>
-                      <th className="px-4 py-3">Tên chiến dịch</th>
-                      <th className="px-4 py-3">Thời gian vận động</th>
-                      <th className="px-4 py-3">Mục tiêu vận động</th>
-                      <th className="px-4 py-3">Trạng thái</th>
-                      {isStaff && <th className="px-4 py-3 text-right">Thao tác</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {donations.map((d) => (
-                      <tr key={d.id} className="border-t border-line hover:bg-canvas/50">
-                        <td className="px-4 py-3 font-semibold tabular-nums">#{d.id}</td>
-                        <td className="px-4 py-3 font-semibold text-ink">
-                          {d.campaignName}
-                          {d.description && (
-                            <p className="mt-0.5 text-xs font-normal text-mute line-clamp-1">{d.description}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 tabular-nums">
-                          {formatDate(d.startDate)} → {formatDate(d.endDate)}
-                        </td>
-                        <td className="px-4 py-3 tabular-nums">
-                          {d.targetAmount !== null && d.targetAmount !== undefined
-                            ? formatCurrency(d.targetAmount)
-                            : 'Không giới hạn'}
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge value={campaignStatusLabel(d.status)} />
-                        </td>
-                        {isStaff && (
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex flex-wrap justify-end gap-1.5">
-                              {d.status === 'DRAFT' && (
-                                <Button
-                                  size="sm"
-                                  onClick={() => requestLifecycleAction('ACTIVATE_DONATION', d)}
-                                >
-                                  Kích hoạt
-                                </Button>
-                              )}
-                              {d.status === 'ACTIVE' && (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => requestLifecycleAction('CLOSE_DONATION', d)}
-                                >
-                                  Đóng đợt
-                                </Button>
-                              )}
-                              {(d.status === 'DRAFT' || d.status === 'ACTIVE') && (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  onClick={() => requestLifecycleAction('CANCEL_DONATION', d)}
-                                >
-                                  Hủy
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                label="Danh sách chiến dịch đóng góp tự nguyện"
+                rows={donations}
+                rowKey="id"
+                columns={[
+                  { id: 'name', label: 'Tên chiến dịch', primary: true, className: 'min-w-[180px]', render: (d) => (
+                    <>
+                      <span className="font-semibold text-ink">{d.campaignName}</span>
+                      <span className="ml-2 text-xs font-normal tabular-nums text-mute">#{d.id}</span>
+                      {d.description && <p className="mt-0.5 line-clamp-1 text-xs font-normal text-mute">{d.description}</p>}
+                    </>
+                  ) },
+                  { id: 'time', label: 'Thời gian vận động', nowrap: true, className: 'tabular-nums', render: (d) => `${formatDate(d.startDate)} → ${formatDate(d.endDate)}` },
+                  { id: 'target', label: 'Mục tiêu vận động', nowrap: true, align: 'right', className: 'tabular-nums', render: (d) => (
+                    d.targetAmount !== null && d.targetAmount !== undefined ? formatCurrency(d.targetAmount) : 'Không giới hạn'
+                  ) },
+                  { id: 'status', label: 'Trạng thái', nowrap: true, render: (d) => <Badge value={campaignStatusLabel(d.status)} /> },
+                  { id: 'actions', actions: true, render: (d) => (
+                    <>
+                      {isStaff && d.status === 'DRAFT' && (
+                        <Button size="sm" onClick={() => requestLifecycleAction('ACTIVATE_DONATION', d)}>Kích hoạt</Button>
+                      )}
+                      {isStaff && d.status === 'ACTIVE' && (
+                        <Button size="sm" onClick={() => setDonationPayment({ campaign: d, mode: 'record' })}>Ghi nhận</Button>
+                      )}
+                      {d.status === 'ACTIVE' && (
+                        <Button size="sm" variant={isStaff ? 'secondary' : 'primary'} onClick={() => setDonationPayment({ campaign: d, mode: 'qr' })}>
+                          {isStaff ? 'QR' : 'Đóng góp'}
+                        </Button>
+                      )}
+                      {isStaff && d.status === 'ACTIVE' && (
+                        <Button size="sm" variant="secondary" onClick={() => requestLifecycleAction('CLOSE_DONATION', d)}>Đóng đợt</Button>
+                      )}
+                      {isStaff && (d.status === 'DRAFT' || d.status === 'ACTIVE') && (
+                        <Button size="sm" variant="danger" onClick={() => requestLifecycleAction('CANCEL_DONATION', d)}>Hủy</Button>
+                      )}
+                    </>
+                  ) },
+                ]}
+              />
             )}
           </Card>
         </div>
@@ -1169,8 +1108,8 @@ export function FeesPage() {
                     {previewData ? (
                       <div className="space-y-3 rounded-ui border border-line bg-canvas p-3 text-sm">
                         <div className="flex items-center justify-between">
-                          <span className="text-mute">Số căn hộ tính phí:</span>
-                          <b className="tabular-nums">{previewData.apartmentCount} căn hộ</b>
+                          <span className="text-mute">Số hộ tính phí:</span>
+                          <b className="tabular-nums">{previewData.apartmentCount} hộ</b>
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-mute">Đơn giá áp dụng:</span>
@@ -1221,7 +1160,7 @@ export function FeesPage() {
 
           {/* Bảng chi tiết kết quả Preview theo từng căn hộ */}
           {!isVoluntaryMode && previewData && Array.isArray(previewData.items) && (
-            <Card title={`Bảng xem trước nghĩa vụ phí (${previewData.apartmentCount} căn hộ)`}>
+            <Card title={`Bảng xem trước nghĩa vụ phí (${previewData.apartmentCount} hộ)`}>
               {previewData.items.length === 0 ? (
                 <EmptyState
                   title="Không có căn hộ hoạt động nào"
@@ -1300,8 +1239,8 @@ export function FeesPage() {
               {previewData && (
                 <div className="space-y-1.5 rounded-ui border border-line bg-canvas p-3">
                   <div className="flex justify-between">
-                    <span className="text-mute">Số căn hộ áp dụng:</span>
-                    <b>{previewData.apartmentCount} căn hộ</b>
+                    <span className="text-mute">Số hộ áp dụng:</span>
+                    <b>{previewData.apartmentCount} hộ</b>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-mute">Đơn giá chốt (snapshot):</span>
@@ -1561,6 +1500,19 @@ export function FeesPage() {
           </div>
         )}
       </Drawer>
+
+      {donationPayment && (
+        <DonationPaymentModal
+          {...donationPayment}
+          isStaff={isStaff}
+          apartments={activeApartments}
+          onClose={() => setDonationPayment(null)}
+          onDone={(text) => {
+            setDonationPayment(null);
+            show(text);
+          }}
+        />
+      )}
 
       <Toast message={message} />
     </div>

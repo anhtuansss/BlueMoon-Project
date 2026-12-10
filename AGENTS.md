@@ -4,9 +4,8 @@ Dự án BTL môn Kỹ thuật Phần mềm: hệ thống quản lý chung cư. 
 
 ## Đọc trước khi làm
 
-1. `docs/PHAN_CONG_TIEP_THEO.md` — task của từng người, quy tắc chung. Chỉ làm task được giao.
-2. `docs/API_CONTRACT.md` — hợp đồng API. `database/BlueMoonV1_schema_revised_3.sql` — schema chuẩn. `docs/SRS.md` — yêu cầu.
-3. Đọc code module tương tự có sẵn trước khi viết mới (mẫu backend: F06 payment, F05 fee campaign; mẫu frontend: `PaymentsPage.jsx`, `services/paymentService.js`).
+1. `docs/API_CONTRACT.md` — hợp đồng API. `database/BlueMoonV1_schema_revised_5.sql` — schema chuẩn. `docs/SRS.md` — yêu cầu.
+2. Đọc code module tương tự có sẵn trước khi viết mới (mẫu backend: F06 payment, F05 fee campaign; mẫu frontend: `PaymentsPage.jsx`, `services/paymentService.js`).
 
 ## Nguyên tắc làm việc
 
@@ -23,7 +22,7 @@ Dự án BTL môn Kỹ thuật Phần mềm: hệ thống quản lý chung cư. 
 - Prefix API `/api/v1`. Role: `BQT`, `NV`, `RESIDENT` (cư dân). Mỗi endpoint phải khai báo phân quyền rõ và có test RBAC (mẫu `SecurityRbacTest`). Cư dân chỉ được thấy dữ liệu của chính mình.
 - Entity khớp đúng bảng trong schema. Không dùng `ddl-auto` để tự sinh/sửa bảng; muốn đổi schema phải báo cả nhóm.
 - Validate input ở DTO (`@Valid`); request sai trả 4xx, không để lỗi 500. Thao tác nhiều bước ghi DB dùng `@Transactional`. Tiền dùng `BigDecimal`.
-- Không hard-code khóa/mật khẩu. Cấu hình SePay qua biến môi trường (`SEPAY_*`); mock webhook chỉ bật ở dev (`SEPAY_MOCK_ENABLED`).
+- Không hard-code khóa/mật khẩu. Cấu hình SePay qua biến môi trường (`SEPAY_*`).
 - Chạy test: `cd backend && ./mvnw test`. Test tích hợp cần MySQL (`docker compose up -d` ở thư mục gốc) và biến `BLUEMOON_IT_DB_PORT`, `BLUEMOON_IT_DB_PASSWORD` (lấy theo `.env`; xem chú thích trong `IntegrationTestSupport`). Thiếu biến thì phần lớn test tích hợp bị bỏ qua hoặc lỗi vì môi trường; nói rõ điều đó khi báo cáo.
 
 ## Frontend
@@ -43,5 +42,5 @@ Dự án BTL môn Kỹ thuật Phần mềm: hệ thống quản lý chung cư. 
 ## Cấm
 
 - Nhập hoặc in ra mật khẩu, API key, token thật; commit file `.env`.
-- Gọi SePay/ngân hàng thật hoặc thực hiện giao dịch tiền thật khi test; dùng mock webhook.
+- Gọi SePay/ngân hàng thật hoặc thực hiện giao dịch tiền thật khi test; test webhook bằng `SepayPaymentFlowIntegrationTest` (khóa và tài khoản giả chỉ dùng cho test).
 - Xóa dữ liệu hoặc bảng trong DB dùng chung; chỉ thao tác trên DB local của mình.

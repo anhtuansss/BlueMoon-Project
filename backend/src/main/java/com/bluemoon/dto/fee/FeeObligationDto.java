@@ -23,6 +23,9 @@ public class FeeObligationDto {
     private String apartmentNumber;
 
     @JsonFormat(shape = JsonFormat.Shape.STRING)
+    private Long householdId;
+
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long feeTypeId;
 
     private String feeTypeName;
@@ -55,6 +58,9 @@ public class FeeObligationDto {
 
     public String getApartmentNumber() { return apartmentNumber; }
     public void setApartmentNumber(String apartmentNumber) { this.apartmentNumber = apartmentNumber; }
+
+    public Long getHouseholdId() { return householdId; }
+    public void setHouseholdId(Long householdId) { this.householdId = householdId; }
 
     public Long getFeeTypeId() { return feeTypeId; }
     public void setFeeTypeId(Long feeTypeId) { this.feeTypeId = feeTypeId; }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Badge, Button, Card, Drawer, Field, inputClass, Modal, PageHeader, Toast, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Drawer, Field, FilterBar, inputClass, Modal, PageHeader, SearchInput, Toast, useToast } from '../../components/ui'
 import { apartmentService } from '../../services/apartmentService'
 import { authService } from '../../services/authService'
 import { ApartmentHouseholds, ApartmentMembers, DetailRows, PagedTable, ResidenceHistory } from './ListParts'
@@ -60,14 +60,14 @@ export function ApartmentsPage() {
 
   return <div className="space-y-5">
     <PageHeader title="Quản lý căn hộ" description="Theo dõi thông tin, trạng thái sử dụng và cư dân tại từng căn hộ." actions={canEdit && <Button onClick={() => setEditing({})}>+ Thêm căn hộ</Button>} />
-    <Card><div className="flex flex-col gap-3 p-4 sm:flex-row">
-      <input aria-label="Tìm căn hộ" value={list.query} onChange={event => list.setQuery(event.target.value)} className={inputClass} placeholder="Tìm theo mã căn hộ..." />
+    <FilterBar>
+      <SearchInput label="Tìm căn hộ" value={list.query} onChange={list.setQuery} placeholder="Tìm theo mã căn hộ..." />
       <select aria-label="Lọc theo trạng thái" value={status} onChange={event => setStatus(event.target.value)} className={`${inputClass} sm:w-52`}>
         <option value="">Tất cả trạng thái</option>
         <option value="true">Đang hoạt động</option>
         <option value="false">Ngừng sử dụng</option>
       </select>
-    </div></Card>
+    </FilterBar>
     <PagedTable title="Danh sách căn hộ" list={list} rowKey="apartmentId" onView={setSelected}
       emptyText={list.query || status ? 'Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc.' : 'Chưa có căn hộ nào.'}
       columns={[
@@ -75,16 +75,16 @@ export function ApartmentsPage() {
         { label: 'Diện tích', render: row => areaText(row.area) },
         { label: 'Trạng thái', render: row => <Badge value={statusText(row)} /> },
       ]} />
-    <Drawer open={!!selected} title="Thông tin căn hộ" onClose={() => setSelected(null)}>
+    <Drawer open={!!selected} title="Thông tin căn hộ" onClose={() => setSelected(null)}
+      footer={canEdit && selected && <>
+        <Button onClick={() => setEditing(selected)}>Chỉnh sửa</Button>
+        {selected.isActive
+          ? <Button variant="ghost" className="ml-auto !text-bad hover:!bg-bad-soft" onClick={() => setConfirming(true)}>Ngừng sử dụng</Button>
+          : <Button variant="secondary" disabled={saving} onClick={activate}>Kích hoạt lại</Button>}
+      </>}>
       {selected && <div className="space-y-5">
         <DetailRows rows={[['Mã căn hộ', selected.apartmentNumber], ['Diện tích', areaText(selected.area)], ['Trạng thái', <Badge key="status" value={statusText(selected)} />]]} />
         <ApartmentMembers apartmentId={selected.apartmentId} fetchMembers={apartmentService.getApartmentResidents} />
-        {canEdit && <div className="flex gap-2">
-          <Button onClick={() => setEditing(selected)}>Chỉnh sửa</Button>
-          {selected.isActive
-            ? <Button variant="danger" onClick={() => setConfirming(true)}>Ngừng sử dụng</Button>
-            : <Button variant="secondary" disabled={saving} onClick={activate}>Kích hoạt lại</Button>}
-        </div>}
         {canEdit && <ApartmentHouseholds apartmentId={selected.apartmentId} fetchPeriods={apartmentService.getApartmentHouseholds} />}
         {canEdit && <ResidenceHistory filter={{ apartmentId: selected.apartmentId }} show="person" fetchChanges={apartmentService.getResidenceChanges} />}
       </div>}

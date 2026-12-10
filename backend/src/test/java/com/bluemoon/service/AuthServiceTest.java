@@ -10,6 +10,7 @@ import com.bluemoon.entity.Person;
 import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.AccountRepository;
 import com.bluemoon.security.JwtTokenProvider;
+import com.bluemoon.security.LoginAttemptService;
 import com.bluemoon.security.TokenBlacklistService;
 import com.bluemoon.service.impl.AuthServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,7 +48,7 @@ class AuthServiceTest {
                 3600000L
         );
         tokenBlacklistService = new TokenBlacklistService();
-        authService = new AuthServiceImpl(accountRepository, passwordEncoder, jwtTokenProvider, tokenBlacklistService);
+        authService = new AuthServiceImpl(accountRepository, passwordEncoder, jwtTokenProvider, tokenBlacklistService, new LoginAttemptService());
     }
 
     @Test
@@ -124,6 +125,27 @@ class AuthServiceTest {
     }
 
     @Test
+    void login_shouldLockUsernameAfterFiveWrongAttempts() {
+        Account account = new Account();
+        account.setAccountId(1L);
+        account.setUsername("bqt.vana");
+        account.setPasswordHash(passwordEncoder.encode("bluemoon26"));
+        account.setRole(AccountRole.BQT);
+        account.setIsActive(true);
+        when(accountRepository.findByUsername("bqt.vana")).thenReturn(Optional.of(account));
+
+        for (int i = 0; i < 5; i++) {
+            AppException ex = assertThrows(AppException.class,
+                    () -> authService.login(new LoginRequest("bqt.vana", "sai-mat-khau")));
+            assertEquals("INVALID_CREDENTIALS", ex.getErrorCode());
+        }
+        // Lần thứ 6 bị khóa, kể cả khi nhập đúng mật khẩu
+        AppException locked = assertThrows(AppException.class,
+                () -> authService.login(new LoginRequest("bqt.vana", "bluemoon26")));
+        assertEquals("TOO_MANY_LOGIN_ATTEMPTS", locked.getErrorCode());
+    }
+
+    @Test
     void logout_shouldBlacklistValidToken() {
         Person person = new Person("Lê Thị Hoa", "0903334445", "hoa@bluemoon.vn", "001200000003");
         person.setPersonId(103L);
@@ -163,7 +185,7 @@ class AuthServiceTest {
         account.setIsActive(true);
 
         when(accountRepository.findByUsername("testuser")).thenReturn(Optional.of(account));
-        AuthService expiredAuthService = new AuthServiceImpl(accountRepository, passwordEncoder, expiredProvider, tokenBlacklistService);
+        AuthService expiredAuthService = new AuthServiceImpl(accountRepository, passwordEncoder, expiredProvider, tokenBlacklistService, new LoginAttemptService());
 
         LoginResponse response = expiredAuthService.login(new LoginRequest("testuser", "123456"));
         assertFalse(expiredProvider.validateToken(response.getToken()));

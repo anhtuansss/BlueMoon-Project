@@ -10,6 +10,7 @@ public class PayableObligationSnapshot {
     private Long obligationId;
     private Long campaignId;
     private Long apartmentId;
+    private Long householdId;
     private BigDecimal amountDue;
     private LocalDate dueDate;
     private String paymentStatus;
@@ -35,6 +36,9 @@ public class PayableObligationSnapshot {
 
     public Long getCampaignId() { return campaignId; }
     public void setCampaignId(Long campaignId) { this.campaignId = campaignId; }
+
+    public Long getHouseholdId() { return householdId; }
+    public void setHouseholdId(Long householdId) { this.householdId = householdId; }
 
     public Long getApartmentId() { return apartmentId; }
     public void setApartmentId(Long apartmentId) { this.apartmentId = apartmentId; }

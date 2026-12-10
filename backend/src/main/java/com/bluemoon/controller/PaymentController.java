@@ -59,10 +59,11 @@ public class PaymentController {
     public ResponseEntity<ApiResponse<List<PaymentResponse>>> getAllPayments(
             @AuthenticationPrincipal UserPrincipal user,
             @RequestParam(required = false) Long apartmentId,
+            @RequestParam(required = false) Long householdId,
             @RequestParam(required = false) Long obligationId,
             @RequestParam(required = false) Long donationCampaignId) {
         return ResponseEntity.ok(ApiResponse.success(
-                paymentService.getAllPayments(user, apartmentId, obligationId, donationCampaignId)));
+                paymentService.getAllPayments(user, apartmentId, householdId, obligationId, donationCampaignId)));
     }
 
     @GetMapping("/payments/{id}")

@@ -16,6 +16,7 @@ export const paymentService = {
   async getPayments(params = {}) {
     const query = new URLSearchParams();
     if (params.apartmentId) query.append('apartmentId', params.apartmentId);
+    if (params.householdId) query.append('householdId', params.householdId);
     if (params.obligationId) query.append('obligationId', params.obligationId);
     if (params.donationCampaignId) query.append('donationCampaignId', params.donationCampaignId);
     const queryString = query.toString() ? `?${query.toString()}` : '';
@@ -53,7 +54,7 @@ export const paymentService = {
     return apiClient.post(`/payment-requests/${id}/cancel`, {});
   },
 
-  // 3. Tra cứu biến động ngân hàng SePay & Mock Webhook (Phase 2)
+  // 3. Tra cứu biến động ngân hàng SePay
   async getBankTransactions(status) {
     const params = status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
     return apiClient.get(`/bank-transactions${params}`);
@@ -63,9 +64,6 @@ export const paymentService = {
     return apiClient.get(`/bank-transactions/${id}`);
   },
 
-  async sendMockWebhook(data) {
-    return apiClient.post('/integrations/sepay/mock-webhook', data);
-  },
 };
 
 export default paymentService;

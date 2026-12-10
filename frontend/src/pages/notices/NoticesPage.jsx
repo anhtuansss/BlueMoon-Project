@@ -1,24 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Drawer,
-  EmptyState,
-  Field,
-  inputClass,
-  Modal,
-  PageHeader,
-  Toast,
-  useToast,
-} from '../../components/ui';
+import { Alert, Button, Card, Drawer, EmptyState, Field, inputClass, Modal, PageHeader, Toast, useToast, Tabs, FilterBar, SearchInput } from '../../components/ui';
+import { DataTable } from '../../components/ui/DataTable';
 import { apartmentService } from '../../services/apartmentService';
 import { authService } from '../../services/authService';
 import { notificationService } from '../../services/notificationService';
 import { DetailRows, ErrorState, LoadingState } from '../apartments/ListParts';
 
 const TYPE_OPTIONS = [
+  { value: 'ANNOUNCEMENT', label: 'Thông báo từ ban quản lý' },
   { value: 'SYSTEM', label: 'Thông báo hệ thống' },
+  { value: 'COMPLAINT_RESPONSE', label: 'Phản hồi khiếu nại' },
   { value: 'FEE_REMINDER', label: 'Nhắc nộp phí' },
   { value: 'PAYMENT_CONFIRMED', label: 'Xác nhận thanh toán' },
   { value: 'PAYMENT_FAILED', label: 'Thanh toán thất bại' },
@@ -37,7 +28,7 @@ function TypeChip({ type }) {
           ? 'bg-bad-soft text-bad'
           : 'bg-soft text-soft-ink';
   return (
-    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>
+    <span className={`inline-flex rounded-sm px-2 py-0.5 text-xs font-semibold ${tone}`}>
       {TYPE_LABEL[type] || type}
     </span>
   );
@@ -46,7 +37,7 @@ function TypeChip({ type }) {
 function ReadChip({ isRead }) {
   return (
     <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+      className={`inline-flex rounded-sm px-2 py-0.5 text-xs font-semibold ${
         isRead ? 'bg-slate-100 text-slate-600' : 'bg-soft text-soft-ink'
       }`}
     >
@@ -187,10 +178,6 @@ export function NoticesPage() {
     }
   };
 
-  const tabClass = (name) =>
-    `rounded-ui px-4 py-2 text-sm font-semibold transition ${
-      activeTab === name ? 'bg-soft text-soft-ink' : 'text-mute hover:text-ink'
-    }`;
 
   return (
     <div className="space-y-5">
@@ -221,63 +208,60 @@ export function NoticesPage() {
       />
 
       {isStaff && (
-        <div className="flex w-fit gap-1 rounded-ui border border-line bg-surface p-1">
-          <button type="button" onClick={() => setActiveTab('list')} className={tabClass('list')}>
-            Danh sách thông báo
-          </button>
-          <button type="button" onClick={() => setActiveTab('settings')} className={tabClass('settings')}>
-            Cài đặt nhắc phí
-          </button>
-        </div>
+        <Tabs
+          value={activeTab}
+          onChange={setActiveTab}
+          items={[
+            { id: 'list', label: 'Danh sách thông báo' },
+            { id: 'settings', label: 'Cài đặt nhắc phí' },
+          ]}
+        />
       )}
 
       {activeTab === 'settings' && isStaff ? (
         <NotificationSettingsPanel isBqt={isBqt} onSaved={show} />
       ) : (
         <>
-          <Card>
-            <div className="flex flex-col gap-3 p-4 sm:flex-row">
-              <input
-                aria-label="Tìm thông báo"
-                value={keyword}
-                onChange={(e) => {
-                  setKeyword(e.target.value);
-                  setPage(0);
-                }}
-                className={inputClass}
-                placeholder="Tìm theo tiêu đề hoặc nội dung..."
-              />
-              <select
-                aria-label="Lọc theo loại thông báo"
-                value={typeFilter}
-                onChange={(e) => {
-                  setTypeFilter(e.target.value);
-                  setPage(0);
-                }}
-                className={`${inputClass} sm:w-56`}
-              >
-                <option value="">Tất cả phân loại</option>
-                {TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Lọc theo trạng thái đọc"
-                value={readFilter}
-                onChange={(e) => {
-                  setReadFilter(e.target.value);
-                  setPage(0);
-                }}
-                className={`${inputClass} sm:w-48`}
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="false">Chưa đọc</option>
-                <option value="true">Đã đọc</option>
-              </select>
-            </div>
-          </Card>
+          <FilterBar>
+            <SearchInput
+              label="Tìm thông báo"
+              value={keyword}
+              onChange={(value) => {
+                setKeyword(value);
+                setPage(0);
+              }}
+              placeholder="Tìm theo tiêu đề hoặc nội dung..."
+            />
+            <select
+              aria-label="Lọc theo loại thông báo"
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value);
+                setPage(0);
+              }}
+              className={`${inputClass} sm:w-56`}
+            >
+              <option value="">Tất cả phân loại</option>
+              {TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Lọc theo trạng thái đọc"
+              value={readFilter}
+              onChange={(e) => {
+                setReadFilter(e.target.value);
+                setPage(0);
+              }}
+              className={`${inputClass} sm:w-48`}
+            >
+              <option value="">Tất cả trạng thái</option>
+              <option value="false">Chưa đọc</option>
+              <option value="true">Đã đọc</option>
+            </select>
+          </FilterBar>
 
           <Card title={`Thông báo (${pageInfo.totalElements})`}>
             {loading && <LoadingState />}
@@ -294,75 +278,39 @@ export function NoticesPage() {
             )}
             {!loading && !error && items.length > 0 && (
               <>
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-left text-sm">
-                    <thead className="bg-canvas text-xs text-mute">
-                      <tr>
-                        <th className="px-4 py-3 font-semibold">Tiêu đề</th>
-                        <th className="px-4 py-3 font-semibold">Phân loại</th>
-                        {isStaff && <th className="px-4 py-3 font-semibold">Người nhận</th>}
-                        <th className="px-4 py-3 font-semibold">Thời gian gửi</th>
-                        <th className="px-4 py-3 font-semibold">Trạng thái</th>
-                        <th className="px-4 py-3 text-right font-semibold">Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((row) => (
-                        <tr
-                          key={row.id}
-                          className={`border-t border-line hover:bg-canvas/60 ${
-                            !row.isRead ? 'bg-soft/20' : ''
-                          }`}
-                        >
-                          <td className="px-4 py-3">
-                            <button
-                              type="button"
-                              onClick={() => openNotice(row)}
-                              className="text-left font-semibold text-ink hover:text-primary"
-                            >
-                              {row.title}
-                            </button>
-                            <p className="mt-0.5 line-clamp-1 text-xs text-mute">{row.content}</p>
-                          </td>
-                          <td className="px-4 py-3">
-                            <TypeChip type={row.notificationType} />
-                          </td>
-                          {isStaff && (
-                            <td className="px-4 py-3">
-                              <div>{row.recipientName || row.recipientUsername || `#${row.accountId}`}</div>
-                              {row.recipientUsername && (
-                                <div className="text-xs text-mute">@{row.recipientUsername}</div>
-                              )}
-                            </td>
-                          )}
-                          <td className="px-4 py-3 text-mute">{formatDateTime(row.sentAt)}</td>
-                          <td className="px-4 py-3">
-                            <ReadChip isRead={row.isRead} />
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex gap-2">
-                              <Button size="sm" variant="secondary" onClick={() => openNotice(row)}>
-                                Xem
-                              </Button>
-                              {isBqt && (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  onClick={() => {
-                                    setDeleteError('');
-                                    setDeleteTarget(row);
-                                  }}
-                                >
-                                  Xóa
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  label="Danh sách thông báo"
+                  rows={items}
+                  rowKey="id"
+                  rowClass={(row) => (!row.isRead ? 'bg-soft/40 shadow-[inset_3px_0_0_var(--color-primary)]' : '')}
+                  columns={[
+                    { id: 'title', label: 'Tiêu đề', primary: true, className: 'min-w-[220px]', render: (row) => (
+                      <>
+                        <button type="button" onClick={() => openNotice(row)} className="text-left font-semibold text-ink hover:text-primary">
+                          {row.title}
+                        </button>
+                        <p className="mt-0.5 line-clamp-1 text-xs font-normal text-mute">{row.content}</p>
+                      </>
+                    ) },
+                    { id: 'type', label: 'Phân loại', nowrap: true, render: (row) => <TypeChip type={row.notificationType} /> },
+                    ...(isStaff ? [{ id: 'to', label: 'Người nhận', render: (row) => (
+                      <>
+                        <div>{row.recipientName || row.recipientUsername || `#${row.accountId}`}</div>
+                        {row.recipientUsername && <div className="text-xs text-mute">@{row.recipientUsername}</div>}
+                      </>
+                    ) }] : []),
+                    { id: 'sent', label: 'Thời gian gửi', nowrap: true, className: 'text-mute', render: (row) => formatDateTime(row.sentAt) },
+                    { id: 'read', label: 'Trạng thái', nowrap: true, render: (row) => <ReadChip isRead={row.isRead} /> },
+                    { id: 'actions', actions: true, render: (row) => (
+                      <>
+                        <Button size="sm" variant="secondary" onClick={() => openNotice(row)}>Xem</Button>
+                        {isBqt && (
+                          <Button size="sm" variant="danger" onClick={() => { setDeleteError(''); setDeleteTarget(row); }}>Xóa</Button>
+                        )}
+                      </>
+                    ) },
+                  ]}
+                />
 
                 {pageInfo.totalPages > 1 && (
                   <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm">
@@ -395,7 +343,23 @@ export function NoticesPage() {
         </>
       )}
 
-      <Drawer open={!!selected} title="Chi tiết thông báo" onClose={() => setSelected(null)}>
+      <Drawer
+        open={!!selected}
+        title="Chi tiết thông báo"
+        onClose={() => setSelected(null)}
+        footer={isBqt && selected && (
+          <Button
+            variant="ghost"
+            className="!text-bad hover:!bg-bad-soft"
+            onClick={() => {
+              setDeleteError('');
+              setDeleteTarget(selected);
+            }}
+          >
+            Xóa thông báo
+          </Button>
+        )}
+      >
         {selected && (
           <div className="space-y-5">
             <div>
@@ -422,19 +386,6 @@ export function NoticesPage() {
                 ['Thời gian đọc', formatDateTime(selected.readAt)],
               ].filter(Boolean)}
             />
-            {isBqt && (
-              <div className="border-t border-line pt-4">
-                <Button
-                  variant="danger"
-                  onClick={() => {
-                    setDeleteError('');
-                    setDeleteTarget(selected);
-                  }}
-                >
-                  Xóa thông báo
-                </Button>
-              </div>
-            )}
           </div>
         )}
       </Drawer>
@@ -480,7 +431,7 @@ export function NoticesPage() {
 
 function ComposeNotificationModal({ onClose, onSent }) {
   const [title, setTitle] = useState('');
-  const [notificationType, setNotificationType] = useState('SYSTEM');
+  const [notificationType, setNotificationType] = useState('ANNOUNCEMENT');
   const [content, setContent] = useState('');
   const [targetMode, setTargetMode] = useState('ALL_RESIDENTS'); // 'ALL_RESIDENTS' | 'APARTMENTS'
   const [apartments, setApartments] = useState([]);
