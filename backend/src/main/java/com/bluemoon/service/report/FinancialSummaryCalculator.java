@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 
 /**
  * Skeleton bộ quy tắc tính toán thống kê tài chính chuẩn cho Module F07 (Long).
- * Bám sát API_CONTRACT.md §4.4 và PROJECT_GUIDE.md §F.6:
+ * Bám sát API_CONTRACT.md §4.4:
  * - Loại trừ các đợt thu/nghĩa vụ đã CANCELLED khỏi totalDue.
  * - Loại trừ các giao dịch đã REVERSED khỏi totalCollected và donationTotalReceived.
  * - Tách biệt hoàn toàn phí bắt buộc và đóng góp tự nguyện; đóng góp không bao giờ sinh công nợ.

@@ -1,6 +1,7 @@
 package com.bluemoon.integration;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -10,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Thanh toán QR chạy end-to-end trên MySQL thật: QR -> webhook SePay (API key) -> đối soát ->
  * Payment/PaymentRequest/BankTransaction/FeeObligation -> hủy phiếu thu. Khóa và tài khoản chỉ là giá trị test.
  */
+@EnabledIfEnvironmentVariable(named = "BLUEMOON_IT_DB_PORT", matches = ".+")
 class SepayPaymentFlowIntegrationTest extends IntegrationTestSupport {
 
     @Test

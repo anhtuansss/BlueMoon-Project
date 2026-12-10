@@ -24,47 +24,53 @@ Mục tiêu của dự án là xây dựng một ứng dụng hỗ trợ Ban qu�
 ## 2. Cấu trúc Repository
 
 ```text
-BlueMoon-Project/
-├── frontend/                       # Ứng dụng giao diện
-│   ├── public/                     # Static assets
+<thư mục repository>/
+├── frontend/                       # Ứng dụng giao diện (React + Vite)
+│   ├── public/                     # Static assets (favicon)
 │   ├── src/
-│   │   ├── assets/                 # Hình ảnh, icons
-│   │   ├── components/             # Reusable UI components
+│   │   ├── components/
+│   │   │   ├── layout/             # ProtectedRoute (chặn route theo vai trò)
 │   │   │   └── ui/                 # Các component giao diện dùng chung
-│   │   ├── layouts/                # Layout chung của ứng dụng
-│   │   ├── pages/                  # Các trang giao diện
-│   │   ├── data/                   # Mock data
-│   │   ├── services/               # API services
-│   │   ├── hooks/                  # Custom React hooks
-│   │   ├── App.jsx                 # Root component và routing
+│   │   ├── layouts/                # Khung ứng dụng: sidebar, header
+│   │   ├── pages/                  # Các trang theo nhóm chức năng
+│   │   ├── services/               # Gọi API Backend (apiClient, authService, ...)
+│   │   ├── App.jsx                 # Routing
 │   │   ├── main.jsx                # Entry point
 │   │   └── index.css               # Global styles và design tokens
 │   ├── .env.example                # Mẫu biến môi trường
 │   ├── package.json
-│   ├── tsconfig.json
 │   └── vite.config.js
 │
-├── backend/                        # Ứng dụng Backend
+├── backend/                        # Ứng dụng Backend (Spring Boot)
 │   ├── src/main/java/com/bluemoon/
 │   │   ├── controller/             # REST Controllers
-│   │   ├── service/                 # Service interfaces và nghiệp vụ
-│   │   │   └── impl/               # Service implementations
-│   │   ├── repository/              # Spring Data JPA Repositories
-│   │   ├── entity/                  # JPA Entities
-│   │   ├── dto/
-│   │   │   ├── request/             # Request DTOs
-│   │   │   └── response/            # Response DTOs
-│   │   ├── config/                  # Cấu hình ứng dụng
-│   │   ├── exception/               # Xử lý ngoại lệ
+│   │   ├── service/                # Service interfaces, impl/, report/ (xuất Excel/PDF), support/
+│   │   ├── repository/             # Spring Data JPA Repositories
+│   │   ├── entity/                 # JPA Entities (khớp schema r5)
+│   │   ├── dto/                    # DTO request/response theo module
+│   │   ├── security/               # JWT, người dùng hiện tại, giới hạn đăng nhập
+│   │   ├── scheduler/              # Nhắc phí tự động theo lịch
+│   │   ├── seed/                   # Dữ liệu khởi tạo khi chạy
+│   │   ├── config/                 # Spring Security, CORS
+│   │   ├── exception/              # Xử lý lỗi tập trung
 │   │   └── BluemoonBackendApplication.java
 │   ├── src/main/resources/
-│   │   └── application.properties
+│   │   ├── application.properties
+│   │   └── fonts/                  # Font DejaVu cho PDF tiếng Việt
+│   ├── src/test/                   # Unit, web và integration test
 │   ├── .env.example
 │   ├── pom.xml
 │   ├── mvnw
 │   └── mvnw.cmd
 │
-├── .gitignore
+├── database/
+│   ├── BlueMoonV1_schema_revised_5.sql   # Schema chuẩn
+│   ├── migrations/r3_to_r5.sql           # Nâng cấp DB cũ
+│   └── seed/demo_seed.sql                # Dữ liệu demo
+│
+├── docs/                           # SRS, hợp đồng API, báo cáo tổng kết
+├── docker-compose.yml              # MySQL dùng chung
+├── .env.example                    # Biến cho docker-compose
 └── README.md
 ```
 
@@ -75,8 +81,6 @@ BlueMoon-Project/
 - `components/`: Chứa các component có thể tái sử dụng.
 - `layouts/`: Chứa layout chung, ví dụ sidebar và header.
 - `services/`: Chứa các module giao tiếp với Backend.
-- `hooks/`: Chứa custom hooks.
-- `data/`: Dữ liệu mẫu phục vụ giao diện và quá trình phát triển.
 
 **Backend**
 - `controller/`: Tiếp nhận HTTP request và trả về response.
@@ -84,7 +88,7 @@ BlueMoon-Project/
 - `repository/`: Truy vấn và thao tác dữ liệu thông qua Spring Data JPA.
 - `entity/`: Ánh xạ các đối tượng Java với bảng trong database.
 - `dto/`: Định nghĩa dữ liệu đầu vào và đầu ra của API.
-- `config/`: Cấu hình hệ thống như CORS.
+- `security/`, `config/`: Xác thực JWT, phân quyền và CORS.
 - `exception/`: Xử lý lỗi tập trung.
 
 ---
@@ -115,9 +119,9 @@ Cài đặt các công cụ sau trước khi chạy dự án:
 
 | Công cụ | Phiên bản |
 |---|---|
-| Node.js | 18+ (khuyến nghị Node 20+) |
+| Node.js | 20.19+ hoặc 22.12+ (Vite 8 không chạy trên Node 18) |
 | npm | Đi kèm Node.js |
-| Java JDK | 17+ (khuyến nghị JDK 21) |
+| Java JDK | 21+ (`pom.xml` biên dịch cho Java 21) |
 | Docker Desktop | Khuyến nghị: chạy MySQL cho cả nhóm bằng một lệnh (hoặc tự cài MySQL 8.x) |
 | Git | Phiên bản mới nhất |
 
@@ -260,6 +264,11 @@ Frontend mặc định chạy tại:
 
 `http://localhost:5173`
 
+Cổng 5173 được cố định (`strictPort` trong `vite.config.js`): nếu cổng đang bận, `npm run dev` báo lỗi thay vì tự
+chuyển sang cổng khác, vì Backend chỉ cho phép CORS từ các địa chỉ khai báo trong `CORS_ALLOWED_ORIGINS`
+(mặc định `http://localhost:5173,http://localhost:3000`). Muốn chạy ở cổng khác, ví dụ 5174: chạy
+`npm run dev -- --port 5174` và thêm `http://localhost:5174` vào `CORS_ALLOWED_ORIGINS` trong `backend/.env`.
+
 ---
 
 ### 4.5. Thanh toán QR qua SePay
@@ -318,44 +327,42 @@ Chạy tại thư mục `backend/`:
 | `.\mvnw.cmd clean package` | Build Backend trên Windows |
 | `./mvnw clean package` | Build Backend trên macOS/Linux |
 
+`mvnw test` không cần MySQL: unit test và web test chạy ngay, còn các test tích hợp (`*IntegrationTest`) tự bỏ qua
+khi chưa đặt biến `BLUEMOON_IT_DB_PORT`. Muốn chạy đủ toàn bộ test (gồm test tích hợp với MySQL thật), đặt biến như
+hướng dẫn cuối mục 4.5 rồi chạy `.\mvnw.cmd test`.
+
 ---
 
 ## 6. Trạng thái phát triển hiện tại
 
-### Frontend
+Các nhóm chức năng F01–F09 đã có ở cả Backend và Frontend. Frontend gọi API thật (JWT), dữ liệu lưu trong MySQL;
+không còn dùng mock data.
 
-Giao diện demo cho các nhóm chức năng F01–F09 đã được triển khai. Đây là
-giai đoạn hoàn thiện UI; các nghiệp vụ, xác thực và tích hợp API sẽ được bổ sung
-sau bởi nhóm phát triển Backend/chức năng.
+- **Xác thực:** đăng nhập JWT, đăng xuất, đổi mật khẩu, quên mật khẩu bằng OTP qua email (khi chưa cấu hình SMTP thì
+  OTP ghi vào log backend), tùy chọn "Ghi nhớ đăng nhập".
+- **Phân quyền** theo vai trò BQT, NV, Cư dân ở cả Backend và route giao diện; cư dân chỉ xem được dữ liệu của hộ mình.
+- **Thanh toán:** thu tiền mặt/chuyển khoản, mã VietQR, đối soát tự động qua webhook SePay, hủy phiếu thu (chỉ BQT).
+- **Thông báo:** gửi thông báo trong ứng dụng, nhắc phí thủ công và tự động theo lịch (08:00 hằng ngày, cấu hình ở trang
+  Thông báo; tắt bằng `app.reminders.enabled=false`). Thông báo và khiếu nại không gửi email.
+- **Báo cáo:** dashboard, thống kê thu phí và đóng góp, xuất báo cáo thu phí ra Excel và PDF (BQT/NV).
 
-Frontend hiện có:
-- Routing giữa các màn hình.
-- Layout và các UI components dùng chung.
-- Responsive layout.
-- Các form, bảng dữ liệu, modal, drawer và toast.
-- Mock data để trình diễn giao diện.
-- Các tương tác cơ bản ở phía client.
+### Các route giao diện
 
-### Các route giao diện hiện có
+| Route | Màn hình | Vai trò |
+|---|---|---|
+| `/login` | Đăng nhập, quên mật khẩu | Tất cả |
+| `/dashboard` | Dashboard quản lý | BQT, NV |
+| `/resident-portal` | Hồ sơ của tôi (trang chính của cư dân) | Cư dân |
+| `/apartments` | Căn hộ | Tất cả (cư dân chỉ thấy căn của mình) |
+| `/residents` | Hộ gia đình và cư dân | Tất cả (theo quyền) |
+| `/residency` | Biến động cư trú | BQT, NV |
+| `/fees` | Đợt thu, khoản thu, đóng góp | Tất cả (theo quyền) |
+| `/payments` | Thu phí, QR, giao dịch ngân hàng | Tất cả (theo quyền) |
+| `/reports` | Thống kê và xuất báo cáo | BQT, NV |
+| `/notices` | Thông báo và nhắc phí | Tất cả |
+| `/issues` | Khiếu nại | Tất cả |
+| `/accounts` | Quản lý tài khoản | BQT, NV (NV chỉ tạo tài khoản cư dân) |
 
-| Route | Màn hình |
-|---|---|
-| `/login` | Đăng nhập demo |
-| `/dashboard` | Dashboard quản lý |
-| `/apartments` | Quản lý căn hộ |
-| `/residents` | Hộ gia đình và cư dân |
-| `/residency` | Biến động cư trú |
-| `/fees` | Khoản thu và tạo khoản thu |
-| `/payments` | Thu phí, giao dịch và QR minh họa |
-| `/reports` | Thống kê thu phí |
-| `/notices` | Thông báo và nhắc phí |
-| `/issues` | Phản ánh cư dân |
+### Kiểm thử
 
-**Lưu ý:** Các thao tác trên giao diện hiện tại sử dụng mock data và local
-state. Các màn hình tạo/cập nhật, ghi nhận thanh toán, QR và đăng nhập chỉ mô
-phỏng luồng UI; chúng chưa xác thực người dùng, chưa gọi API và chưa lưu dữ liệu
-vào database.
-
-### Backend và Database
-
-Backend được phát triển độc lập bằng Spring Boot và MySQL. Các API và logic nghiệp vụ sẽ được triển khai, kiểm thử và tích hợp với Frontend theo tiến độ phát triển của nhóm.
+Backend có 222 test (unit, web/bảo mật và test tích hợp với MySQL); xem mục 5 để chạy.

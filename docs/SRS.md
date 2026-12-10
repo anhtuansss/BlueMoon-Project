@@ -416,7 +416,7 @@ Hệ thống hoạt động trên máy chủ triển khai ứng dụng và cơ s
 * Khoản đóng góp tự nguyện được thống kê theo số tiền thực tế đã ghi nhận; không tạo công nợ cho hộ gia đình không tham gia đóng góp.  
 * Hệ thống phải phân biệt dữ liệu phí bắt buộc và đóng góp tự nguyện, tránh cộng gộp sai mục đích thống kê.  
 * Cư dân chỉ được xem thông tin khoản thu, nộp tiền và công nợ liên quan đến hộ gia đình của mình; không được xem thống kê toàn chung cư.  
-* Báo cáo hiển thị trong ứng dụng; chức năng xuất Excel/PDF không thuộc phạm vi hiện tại.
+* Báo cáo hiển thị trong ứng dụng. BQT/NV có thể xuất báo cáo thu phí ra Excel (.xlsx) và PDF, nội dung và số tổng khớp với số liệu hiển thị; cư dân không được xuất báo cáo.
 
   8. Quản lý thông báo
 
@@ -475,7 +475,7 @@ Cơ sở dữ liệu MySQL phải lưu trữ và quản lý các nhóm dữ li�
 * **Giao tiếp hệ thống:** Frontend và backend trao đổi dữ liệu qua API. Môi trường triển khai sử dụng HTTPS; webhook SePay phải được xác thực trước khi xử lý.  
 * **Thanh toán:** Hệ thống hỗ trợ chuyển khoản QR và tích hợp SePay webhook để tiếp nhận, đối soát giao dịch. Không coi việc tạo hoặc quét mã QR là bằng chứng thanh toán thành công.  
 * **Tính toàn vẹn:** Phải ngăn tạo trùng nghĩa vụ, xử lý trùng giao dịch và cập nhật sai số liệu thống kê.  
-* **Phạm vi triển khai:** Hệ thống phục vụ quản lý chung cư BlueMoon; các chức năng như tích hợp VNPay/MoMo, gửi SMS/email/push notification và xuất báo cáo Excel/PDF không thuộc phạm vi hiện tại.
+* **Phạm vi triển khai:** Hệ thống phục vụ quản lý chung cư BlueMoon; các chức năng như tích hợp VNPay/MoMo và gửi thông báo qua SMS/email/push notification không thuộc phạm vi hiện tại (email chỉ dùng để gửi OTP đặt lại mật khẩu).
 
   6. ## Organizing the Specific Requirements
 
