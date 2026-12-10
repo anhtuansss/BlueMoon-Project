@@ -19,7 +19,11 @@ class FeeCampaignIntegrationTest extends IntegrationTestSupport {
         String a101 = expect(post("/apartments", staff, body("apartmentNumber", "A-101", "area", 70.50)), 201)
                 .read("$.data.apartmentId");
         // Căn hộ A-102 trống nhưng đang active
-        expect(post("/apartments", staff, body("apartmentNumber", "A-102", "area", 50.00)), 201);
+        String a102 = expect(post("/apartments", staff, body("apartmentNumber", "A-102", "area", 50.00)), 201)
+                .read("$.data.apartmentId");
+        // Từ schema r5, khoản thu gắn với hộ gia đình đang ở căn hộ trong kỳ thu: cả hai căn hộ cần có hộ
+        createHousehold(a101, 60);
+        createHousehold(a102, 60);
         // Căn hộ A-103 bị ngừng hoạt động -> không được tính phí
         String a103 = expect(post("/apartments", staff, body("apartmentNumber", "A-103", "area", 60.00)), 201)
                 .read("$.data.apartmentId");

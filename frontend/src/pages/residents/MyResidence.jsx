@@ -54,15 +54,19 @@ export function MyResidence() {
 function ContactForm({ resident, onClose, onSaved }) {
   const [phone, setPhone] = useState(resident.phone ?? '')
   const [email, setEmail] = useState(resident.email ?? '')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const emailChanged = email.trim() !== (resident.email ?? '')
   const form = useSubmit(() => {
     const errors = {}
     if (phone.trim() && !phonePattern.test(phone.trim())) errors.phone = 'Số điện thoại gồm 8–14 chữ số.'
     if (email.trim() && !emailPattern.test(email.trim())) errors.email = 'Email không hợp lệ.'
+    if (emailChanged && !currentPassword) errors.currentPassword = 'Nhập mật khẩu hiện tại để đổi email.'
     return errors
-  }, () => apartmentService.updateResident(resident.personId, { phone: phone.trim(), email: email.trim() }), onSaved)
+  }, () => apartmentService.updateResident(resident.personId, { phone: phone.trim(), email: email.trim(), ...(emailChanged ? { currentPassword } : {}) }), onSaved)
 
   return <FormModal title="Sửa thông tin liên hệ" onClose={onClose} form={form}>
     <Field label="Số điện thoại" error={form.errors.phone}><input value={phone} onChange={event => setPhone(event.target.value)} inputMode="tel" className={inputClass} /></Field>
     <Field label="Email" error={form.errors.email}><input type="email" value={email} onChange={event => setEmail(event.target.value)} className={inputClass} /></Field>
+    {emailChanged && <Field label="Mật khẩu hiện tại (để xác nhận đổi email)" error={form.errors.currentPassword}><input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} className={inputClass} /></Field>}
   </FormModal>
 }

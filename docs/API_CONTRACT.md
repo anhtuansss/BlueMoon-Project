@@ -1,11 +1,11 @@
 # BlueMoon V1 — API Contract F03–F05–F06–F07
 
-> **Tài liệu cho AI coding agent và thành viên triển khai.** Đọc file này cùng `BlueMoonV1_schema_revised_3.sql` trước khi code. Đây là contract tích hợp giữa các module, không phải tài liệu hướng dẫn kiến trúc tổng thể.
+> **Tài liệu cho AI coding agent và thành viên triển khai.** Đọc file này cùng `BlueMoonV1_schema_revised_5.sql` trước khi code. Đây là contract tích hợp giữa các module, không phải tài liệu hướng dẫn kiến trúc tổng thể.
 
 ## 1. Quy tắc bắt buộc khi vibecode
 
 1. **Không tự ý đổi** tên bảng/cột, enum, endpoint, request/response field hoặc business rule trong file này.
-2. Database baseline là `BlueMoonV1_schema_revised_3.sql`. Không tạo lại bảng hoặc thêm field nếu schema chưa có; nếu thật sự cần thay đổi, đề xuất migration và cập nhật contract trước.
+2. Database baseline là `BlueMoonV1_schema_revised_5.sql`. Không tạo lại bảng hoặc thêm field nếu schema chưa có; nếu thật sự cần thay đổi, đề xuất migration và cập nhật contract trước.
 3. Backend là **Spring Boot modular monolith**. Module gọi nhau qua service/interface nội bộ, không gọi HTTP đến chính backend.
 4. Không query hoặc sửa trực tiếp bảng do module khác sở hữu. Dùng service contract ở mục 6.
 5. Không hard-code tài khoản ngân hàng, JWT secret, SePay credential hoặc dữ liệu cá nhân thật.
@@ -256,26 +256,158 @@ Số tiền thực nhận phải `> 0`; tạo Payment với `donationCampaignId`
 
 | Method | Endpoint | Quyền/nội dung |
 |---|---|---|
-| GET | `/reports/dashboard` | BQT/NV; KPI tổng quan |
-| GET | `/reports/mandatory-fees/summary` | BQT/NV; tổng phải thu/đã thu/còn phải thu |
-| GET | `/reports/mandatory-fees/obligations` | BQT/NV; danh sách nghĩa vụ và trạng thái |
-| GET | `/reports/payments` | BQT/NV; lịch sử giao dịch, lọc theo căn hộ/khoản thu/phương thức/thời gian |
-| GET | `/reports/donations/summary` | BQT/NV; tổng nhận và số căn hộ tham gia |
-| GET | `/reports/donations/{id}/payments` | BQT/NV; chi tiết đóng góp |
-| GET | `/me/financial-summary` | RESIDENT; căn hộ hiện tại |
-| GET | `/me/fee-obligations` | RESIDENT; nghĩa vụ căn hộ hiện tại |
-| GET | `/me/payments` | RESIDENT; lịch sử thanh toán căn hộ hiện tại |
-| GET | `/me/donations` | RESIDENT; lịch sử đóng góp căn hộ hiện tại |
+| GET | `/reports/dashboard` | BQT/NV; KPI tổng quan, biểu đồ thu theo kỳ và đợt thu gần đây |
+| GET | `/reports/mandatory-fees/summary` | BQT/NV; tổng phải thu/đã thu/còn phải thu kèm nhóm theo kỳ, đợt thu, căn hộ |
+| GET | `/reports/mandatory-fees/obligations` | BQT/NV; tra cứu phân trang danh sách nghĩa vụ phí có bộ lọc |
+| GET | `/reports/payments` | BQT/NV; lịch sử giao dịch phân trang, lọc theo căn hộ/khoản thu/phương thức/trạng thái/thời gian |
+| GET | `/reports/donations/summary` | BQT/NV; tổng nhận và số căn hộ tham gia theo đợt đóng góp |
+| GET | `/reports/donations/{id}/payments` | BQT/NV; lịch sử đóng góp phân trang của một đợt |
+| GET | `/me/financial-summary` | RESIDENT; tổng quan tài chính căn hộ hiện tại |
+| GET | `/me/fee-obligations` | RESIDENT; danh sách nghĩa vụ căn hộ hiện tại (phân trang + lọc) |
+| GET | `/me/payments` | RESIDENT; lịch sử thanh toán căn hộ hiện tại (phân trang + lọc) |
+| GET | `/me/donations` | RESIDENT; lịch sử đóng góp căn hộ hiện tại (phân trang + lọc) |
 
-Công thức:
+**Chi tiết tham số & cấu trúc Response F07 (đã chốt cho UI `DashboardPage` / `ReportsPage`):**
+
+1. **`GET /reports/dashboard`** (`BQT`, `NV`)
+   - Query tùy chọn: `feePeriod` (`YYYY-MM`, lọc KPI phí bắt buộc theo kỳ nếu truyền).
+   - `data`:
+     ```json
+     {
+       "totalApartments": 96,
+       "activeApartments": 92,
+       "inactiveApartments": 4,
+       "totalResidents": 312,
+       "openCampaignCount": 2,
+       "activeDonationCampaignCount": 1,
+       "mandatorySummary": {
+         "totalDue": 92800000,
+         "totalCollected": 45900000,
+         "outstanding": 46900000,
+         "collectionRate": 49.46,
+         "paidCount": 45,
+         "unpaidCount": 37,
+         "overdueCount": 10,
+         "cancelledCount": 0
+       },
+       "donationTotalReceived": 15000000,
+       "donationParticipantCount": 28,
+       "byPeriod": [
+         {
+           "feePeriod": "2026-10",
+           "campaignCount": 2,
+           "totalDue": 92800000,
+           "totalCollected": 45900000,
+           "outstanding": 46900000,
+           "collectionRate": 49.46
+         }
+       ],
+       "recentCampaigns": [
+         {
+           "campaignId": "1",
+           "campaignName": "Phí quản lý tháng 10/2026",
+           "feeTypeId": "2",
+           "feeTypeName": "Phí quản lý",
+           "feePeriod": "2026-10",
+           "dueDate": "2026-10-31",
+           "status": "ACTIVE",
+           "totalDue": 64400000,
+           "totalCollected": 32200000,
+           "outstanding": 32200000,
+           "collectionRate": 50.00,
+           "paidCount": 46,
+           "unpaidCount": 46,
+           "overdueCount": 0
+         }
+       ]
+     }
+     ```
+
+2. **`GET /reports/mandatory-fees/summary`** (`BQT`, `NV`)
+   - Query tùy chọn: `feePeriod` (`YYYY-MM`), `feeTypeId`, `campaignId`, `apartmentId`, `campaignStatus` (`DRAFT`, `ACTIVE`, `CLOSED`, `CANCELLED`).
+   - `data`: gồm các trường tổng hợp (`totalDue`, `totalCollected`, `outstanding`, `collectionRate`, `paidCount`, `unpaidCount`, `overdueCount`, `cancelledCount`) và 3 danh sách chi tiết:
+     - `byPeriod`: `[{ feePeriod, campaignCount, totalDue, totalCollected, outstanding, collectionRate }]` (sắp tăng dần theo `feePeriod`).
+     - `byCampaign`: `[{ campaignId, campaignName, feeTypeId, feeTypeName, feePeriod, dueDate, status, totalDue, totalCollected, outstanding, collectionRate, paidCount, unpaidCount, overdueCount }]` (mới nhất trước).
+     - `byApartment`: `[{ apartmentId, apartmentNumber, totalDue, totalCollected, outstanding, paidCount, unpaidCount, overdueCount }]` (sắp theo `apartmentNumber`).
+
+3. **`GET /reports/mandatory-fees/obligations`** (`BQT`, `NV`)
+   - Query tùy chọn: `feePeriod`, `feeTypeId`, `campaignId`, `apartmentId`, `paymentStatus` (`UNPAID`, `PAID`, `OVERDUE`, `CANCELLED`), `keyword` (tìm theo mã căn hộ / tên đợt thu / loại phí), `page=0`, `size=20` (tối đa `100`).
+   - `data`: `PageResponse` (`items`, `page`, `size`, `totalElements`, `totalPages`); mỗi phần tử gồm `{ id, campaignId, campaignTitle, feeTypeId, feeTypeName, feePeriod, apartmentId, apartmentNumber, areaSnapshot, unitPriceSnapshot, amountDue, paidAmount, outstandingAmount, dueDate, paymentStatus, paidAt, createdAt }`.
+
+4. **`GET /reports/payments`** (`BQT`, `NV`)
+   - Query tùy chọn: `apartmentId`, `campaignId`, `feeTypeId`, `feePeriod`, `donationCampaignId`, `paymentType` (`MANDATORY` | `DONATION`), `paymentMethod` (`CASH` | `BANK_TRANSFER` | `QR`), `paymentStatus` (`CONFIRMED` | `REVERSED`), `fromDate` (`YYYY-MM-DD`), `toDate` (`YYYY-MM-DD`), `page=0`, `size=20`.
+   - `data`: `PageResponse` các bản ghi `{ id, paymentType, obligationId, campaignId, feeTypeId, feeTypeName, feePeriod, donationCampaignId, campaignTitle, apartmentId, apartmentNumber, payerPersonId, amount, paymentMethod, paymentStatus, paymentSource, paidAt, recordedByAccountId, reversalReason, reversedByAccountId, reversedAt }`.
+
+5. **`GET /reports/donations/summary`** và **`GET /reports/donations/{id}/payments`** (`BQT`, `NV`)
+   - `/reports/donations/summary` lọc tùy chọn theo `status`, `donationCampaignId`; trả `{ campaignCount, totalTargetAmount, donationTotalReceived, donationParticipantCount, campaigns: [{ donationCampaignId, campaignName, status, startDate, endDate, targetAmount, donationTotalReceived, donationParticipantCount, progressPercent }] }`.
+   - `/reports/donations/{id}/payments` lọc tùy chọn theo `apartmentId`, `paymentMethod`, `paymentStatus`, `fromDate`, `toDate`, `page`, `size`; trả `PageResponse` giao dịch của đợt đóng góp `{id}` (`404 DONATION_CAMPAIGN_NOT_FOUND` nếu đợt không tồn tại).
+
+6. **Nhóm tự tra cứu cư dân (`/me/*` — chỉ `RESIDENT`)**
+   - `GET /me/financial-summary`: trả `{ apartmentId, apartmentNumber, totalDue, totalCollected, outstanding, paidCount, unpaidCount, overdueCount, cancelledCount, donationTotalContributed, donationCampaignParticipatedCount }`. Nếu tài khoản cư dân chưa gắn căn hộ hiện tại, trả `apartmentId: null`, `apartmentNumber: null` và các số liệu `0`.
+   - `GET /me/fee-obligations`: lọc tùy chọn `feePeriod`, `feeTypeId`, `paymentStatus`, `page`, `size`; trả `PageResponse` nghĩa vụ của căn hộ hiện tại.
+   - `GET /me/payments`: lọc tùy chọn `paymentType`, `paymentMethod`, `paymentStatus`, `fromDate`, `toDate`, `page`, `size`; trả `PageResponse` thanh toán (cả phí bắt buộc và đóng góp) của căn hộ hiện tại.
+   - `GET /me/donations`: lọc tùy chọn `donationCampaignId`, `paymentStatus`, `fromDate`, `toDate`, `page`, `size`; trả `PageResponse` lịch sử đóng góp của căn hộ hiện tại.
+   - Nếu client cố gửi `apartmentId` khác căn hộ hiện tại của cư dân vào nhóm `/me/*`, trả `403 RESIDENT_APARTMENT_SCOPE_FORBIDDEN`.
+
+Công thức và quy tắc bắt buộc:
 
 - `totalDue`: tổng `amountDue` của nghĩa vụ không bị hủy thuộc campaign không bị hủy.
-- `totalCollected`: tổng Payment `CONFIRMED`; loại `REVERSED`.
+- `totalCollected`: tổng Payment `CONFIRMED` của các nghĩa vụ hợp lệ tương ứng; loại `REVERSED`.
 - `outstanding = totalDue - totalCollected`.
+- `collectionRate`: `ROUND(totalCollected * 100 / totalDue, 2)` (`0.00` nếu `totalDue = 0`).
+- `OVERDUE` được suy diễn động khi nghĩa vụ đang `UNPAID` và `dueDate < ngày hiện tại` (không lưu cứng `OVERDUE` xuống DB).
 - Donation: tổng Payment `CONFIRMED` theo `donationCampaignId`; loại `REVERSED`. Không có công nợ donation.
 - `donationParticipantCount`: số `apartmentId` khác nhau có Payment donation `CONFIRMED` còn hiệu lực.
 - Bản ghi bị hủy/đảo vẫn có thể xem trong lịch sử nhưng không cộng vào tổng hiện hành.
 - Cư dân không truy cập báo cáo toàn chung cư. Không nhận `apartmentId` client để phân quyền; lấy từ F03.
+
+### 4.5. F01 — Xác thực và quản lý tài khoản (Nguyên)
+
+**F01 sở hữu:** `Account`. F01 liên kết `Account` với `Person` đã tồn tại (do F03 tạo), không tự tạo `Person`.
+
+| Method | Endpoint | Quyền | Ghi chú |
+|---|---|---|---|
+| POST | `/auth/login` | Public | `{ username, password }` -> `{ token, tokenType, accountId, personId, username, role, fullName }` |
+| POST | `/auth/logout` | BQT, NV, RESIDENT | Đưa JWT hiện tại vào blacklist |
+| GET | `/auth/me` | BQT, NV, RESIDENT | Thông tin tài khoản đang đăng nhập |
+| POST | `/auth/change-password` | BQT, NV, RESIDENT | Đổi mật khẩu của chính mình: `{ currentPassword, newPassword }` |
+| POST | `/auth/forgot-password` | Công khai | Quên mật khẩu: `{ username }`. Luôn trả cùng thông báo (không lộ tài khoản có tồn tại); OTP 6 số gửi tới email hồ sơ, hiệu lực 10 phút |
+| POST | `/auth/reset-password` | Công khai | Đặt lại bằng OTP: `{ username, otp, newPassword }`. Tối đa 5 lần nhập sai, mỗi OTP dùng một lần |
+| GET | `/accounts` | Chỉ BQT | Danh sách tài khoản; lọc `keyword`, `role`, `isActive`; phân trang `page`, `size` |
+| GET | `/accounts/{accountId}` | Chỉ BQT | Chi tiết tài khoản |
+| POST | `/accounts` | Chỉ BQT | Tạo tài khoản: `{ personId, username, password, role }` |
+| PATCH | `/accounts/{accountId}/status` | Chỉ BQT | Khóa/mở tài khoản: `{ isActive }` (không tự khóa mình hoặc BQT active cuối cùng) |
+| PATCH | `/accounts/{accountId}/role` | Chỉ BQT | Gán vai trò: `{ role }` (không tự đổi vai trò mình hoặc hạ BQT active cuối cùng) |
+
+### 4.6. F08 — Thông báo và cài đặt nhắc phí (Nguyên)
+
+**F08 sở hữu:** `Notification`, `NotificationSetting`.
+
+| Method | Endpoint | Quyền | Ghi chú |
+|---|---|---|---|
+| GET | `/notifications` | BQT/NV xem toàn bộ (lọc `accountId`, `notificationType`, `isRead`, `keyword`); RESIDENT chỉ xem thông báo gửi đến mình | Phân trang `page`, `size` |
+| GET | `/notifications/unread-count` | BQT, NV, RESIDENT | `{ unreadCount }` của tài khoản đang đăng nhập |
+| GET | `/notifications/{notificationId}` | BQT/NV; RESIDENT chỉ thông báo của mình | Chi tiết thông báo |
+| POST | `/notifications` | BQT/NV | Gửi thông báo: `{ title, content, notificationType, targetMode: "ALL_RESIDENTS" \| "APARTMENTS" \| "ACCOUNTS", apartmentIds?, accountIds?, obligationId? }` |
+| POST | `/notifications/{notificationId}/read` | Chủ sở hữu thông báo | Đánh dấu đã đọc 1 thông báo (`read_at >= sent_at`) |
+| POST | `/notifications/read-all` | BQT, NV, RESIDENT | Đánh dấu tất cả thông báo chưa đọc của mình là đã đọc |
+| DELETE | `/notifications/{notificationId}` | Chỉ BQT | Xóa thông báo; NV bị từ chối `403` |
+| GET | `/notification-settings` | BQT/NV | Cấu hình nhắc phí `GLOBAL` (trả mặc định nếu chưa có bản ghi DB) |
+| PUT | `/notification-settings` | Chỉ BQT | Cập nhật `{ daysBeforeDue, firstReminderAfterDue, reminderInterval, maxReminders, isEnabled }` |
+| POST | `/notifications/send-fee-reminders` | BQT/NV | Gửi nhắc phí cho nghĩa vụ `UNPAID`/`OVERDUE` thỏa cấu hình hiện tại |
+
+### 4.7. F09 — Khiếu nại (Tuấn)
+
+| Method | Endpoint | Quyền / mô tả |
+|---|---|---|
+| POST | `/complaints` | RESIDENT; body `{ title (≤200), content (≤5000) }`; trạng thái đầu `NEW`; trả `201` |
+| GET | `/complaints?status=&keyword=&page=&size=` | BQT/NV xem tất cả; RESIDENT chỉ xem của mình; mới nhất trước |
+| GET | `/complaints/{id}` | Như trên; cư dân xem của người khác nhận `404` |
+| PATCH | `/complaints/{id}` | BQT/NV; body `{ status: IN_PROGRESS \| RESOLVED, responseContent? (≤5000) }` |
+
+- Response: `complaintId, title, content, status, createdByName, responseContent, respondedByName, respondedAt, createdAt, updatedAt`.
+- Không quay lại `NEW` (`422 INVALID_COMPLAINT_STATUS`). Đóng `RESOLVED` phải có phản hồi (`422 COMPLAINT_RESPONSE_REQUIRED`). Đã `RESOLVED` thì không sửa được (`409 COMPLAINT_ALREADY_RESOLVED`).
+- Một khiếu nại chỉ có một phản hồi; gửi phản hồi mới sẽ thay phản hồi cũ. Không có API xóa.
 
 ## 5. Sở hữu dữ liệu và service nội bộ
 
@@ -285,6 +417,7 @@ Công thức:
 | F05 — Long | `FeeType`, `CollectionCampaign`, `FeeObligation`, `DonationCampaign`, `FeeObligationHistory` | F05 |
 | F06 — Tuấn | `Payment`, `PaymentRequest`, `BankTransaction` | F06 |
 | F01 — Nguyên | `Account` | F01 |
+| F08 — Nguyên | `Notification`, `NotificationSetting` | F08 |
 | F07 — Long | Không sở hữu bảng nghiệp vụ; chỉ query | Read-only |
 
 Service nội bộ tối thiểu:
@@ -307,6 +440,11 @@ Service nội bộ tối thiểu:
 | `PAYMENT_REFERENCE_NOT_MATCHED` | 422 | Không tìm được request khớp duy nhất |
 | `DUPLICATE_BANK_TRANSACTION` | 409/idempotent | Webhook external ID đã xử lý |
 | `RESIDENT_APARTMENT_SCOPE_FORBIDDEN` | 403 | Cư dân truy cập ngoài căn hộ hiện tại |
+| `USERNAME_ALREADY_EXISTS` | 409 | Tên đăng nhập đã tồn tại |
+| `PERSON_ALREADY_HAS_ACCOUNT` | 409 | Hồ sơ cư dân đã được gắn tài khoản |
+| `CANNOT_LOCK_SELF` / `CANNOT_CHANGE_OWN_ROLE` | 422 | BQT không được tự khóa hoặc tự hạ vai trò chính mình |
+| `LAST_ACTIVE_BQT` | 422 | Không thể khóa hoặc hạ vai trò BQT hoạt động cuối cùng |
+| `NO_TARGET_RECIPIENTS` | 422 | Không tìm thấy tài khoản người nhận đang hoạt động |
 
 ## 7. Checklist tích hợp tối thiểu
 
@@ -323,7 +461,9 @@ Service nội bộ tối thiểu:
 
 ## 8. Baseline cần nhớ
 
-- Database: `BlueMoonV1_schema_revised_3.sql`.
+- Database: `BlueMoonV1_schema_revised_5.sql`.
 - ERD: ERD đã được nhóm chốt.
 - Requirement: BlueMoon SRS v1.1 và file phân chia công việc.
 - Nếu tài liệu mâu thuẫn: ưu tiên quyết định nghiệp vụ đã chốt trong SRS/nhóm; schema là baseline triển khai hiện tại. Nếu cần đổi schema, phải tạo migration và cập nhật file này trước khi code tiếp.
+
+> **Schema r5:** `LoginResponse` có thêm `mustChangePassword` (đăng nhập lần đầu phải tự đổi mật khẩu); BQT/NV không đặt lại mật khẩu của cư dân. `FeeObligation` gắn `householdId` (hộ đang ở căn hộ trong kỳ thu). DB cũ chạy `database/migrations/r3_to_r5.sql`.

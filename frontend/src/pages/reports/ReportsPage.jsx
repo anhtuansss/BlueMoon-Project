@@ -1,2 +1,175 @@
-import { Card, Kpi, PageHeader } from '../../components/ui'; import { fees } from '../../data/mock'
-export function ReportsPage(){return <div className="space-y-5"><PageHeader title="Thống kê thu phí" description="Tổng hợp tình hình phải thu, đã thu và còn phải thu theo kỳ."/><Card><div className="grid gap-3 p-4 sm:grid-cols-4"><select className="h-10 rounded-ui border border-line px-3 text-sm"><option>Tất cả kỳ thu</option><option>10/2026</option></select><select className="h-10 rounded-ui border border-line px-3 text-sm"><option>Tất cả loại</option><option>Phí quản lý</option></select><select className="h-10 rounded-ui border border-line px-3 text-sm"><option>Tất cả trạng thái</option><option>Đang thu</option></select><button className="rounded-ui bg-primary px-4 text-sm font-semibold text-white">Áp dụng bộ lọc</button></div></Card><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Kpi label="Tổng phải thu" value="185,6 triệu ₫" caption="4 khoản thu" icon="receipt"/><Kpi label="Tổng đã thu hợp lệ" value="115,4 triệu ₫" caption="Đã xác nhận" icon="wallet"/><Kpi label="Còn phải thu" value="70,2 triệu ₫" caption="Chưa nộp hoặc chờ xác nhận" icon="calendar"/><Kpi label="Tỷ lệ thu phí" value="62,2%" caption="Đã thu / phải thu" icon="chart"/></div><Card title="Phải thu và đã thu theo kỳ"><div className="flex h-64 items-end gap-5 px-8 pt-8">{['T5','T6','T7','T8','T9','T10'].map((l,i)=><div className="flex flex-1 flex-col items-center gap-2 text-xs text-mute" key={l}><div className="flex h-48 items-end gap-1"><i className="w-4 bg-slate-200" style={{height:`${85-i*6}%`}}/><i className="w-4 bg-primary" style={{height:`${78-i*10}%`}}/></div>{l}</div>)}</div></Card><Card title="Chi tiết theo khoản thu"><div className="overflow-x-auto"><table className="min-w-full text-sm"><thead className="bg-canvas text-left text-xs uppercase text-mute"><tr>{['Khoản thu','Kỳ','Phải thu','Đã thu','Còn lại','Tỷ lệ'].map(x=><th className="px-4 py-3" key={x}>{x}</th>)}</tr></thead><tbody>{fees.map(f=><tr className="border-t border-line" key={f.id}><td className="px-4 py-3 font-semibold">{f.name}</td><td className="px-4 py-3">{f.period}</td><td className="px-4 py-3">{f.due}</td><td className="px-4 py-3">{f.paid}</td><td className="px-4 py-3">—</td><td className="px-4 py-3"><span className="inline-block h-2 w-20 overflow-hidden rounded bg-slate-200"><i className="block h-full w-3/5 bg-primary"/></span></td></tr>)}</tbody></table></div></Card></div>}
+import { useEffect, useState } from 'react';
+import { Alert, Card, EmptyState, inputClass, Kpi, PageHeader } from '../../components/ui';
+import { BarChart } from '../../components/ui/BarChart';
+import { DataTable } from '../../components/ui/DataTable';
+import { feeService } from '../../services/feeService';
+import { reportService } from '../../services/reportService';
+import { campaignStatusLabels, formatMoney, formatPercent, formatPeriod, toChartData } from './reportFormat';
+
+const noFilters = { feePeriod: '', feeTypeId: '', campaignStatus: '' };
+
+export function ReportsPage() {
+  const [filters, setFilters] = useState(noFilters);
+  // Kết quả gắn với bộ lọc đã gọi, để biết khi nào đang tải lại.
+  const [result, setResult] = useState({ key: '', data: null, error: '' });
+  const [periods, setPeriods] = useState([]);
+  const [feeTypes, setFeeTypes] = useState([]);
+  const [donations, setDonations] = useState(null);
+  const [sideError, setSideError] = useState('');
+
+  const key = JSON.stringify(filters);
+  const loading = result.key !== key;
+  const { data, error } = result;
+
+  useEffect(() => {
+    let active = true;
+    const query = JSON.parse(key);
+    reportService
+      .getMandatoryFeeSummary(query)
+      .then((summary) => {
+        if (!active) return;
+        setResult({ key, data: summary, error: '' });
+        // Danh sách kỳ lấy từ lần tải không lọc.
+        if (!Object.values(query).some(Boolean)) setPeriods(summary.byPeriod.map((p) => p.feePeriod).reverse());
+      })
+      .catch((err) => {
+        if (active) setResult({ key, data: null, error: err.message || 'Không thể tải thống kê.' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [key]);
+
+  useEffect(() => {
+    const fail = (err) => setSideError(err.message || 'Không thể tải đủ dữ liệu.');
+    feeService.getFeeTypes(true).then(setFeeTypes).catch(fail);
+    reportService.getDonationSummary().then(setDonations).catch(fail);
+  }, []);
+
+  const select = (name, allLabel, options) => (
+    <select
+      aria-label={allLabel}
+      className={inputClass}
+      value={filters[name]}
+      onChange={(e) => setFilters({ ...filters, [name]: e.target.value })}
+    >
+      <option value="">{allLabel}</option>
+      {options.map(([value, label]) => (
+        <option key={value} value={value}>{label}</option>
+      ))}
+    </select>
+  );
+
+  const chart = toChartData(data?.byPeriod);
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Thống kê thu phí" description="Tổng hợp tình hình phải thu, đã thu và còn phải thu theo kỳ." />
+      <Card>
+        <div className="grid gap-3 p-4 sm:grid-cols-3">
+          {select('feePeriod', 'Tất cả kỳ thu', periods.map((p) => [p, formatPeriod(p)]))}
+          {select('feeTypeId', 'Tất cả loại phí', feeTypes.map((t) => [t.id, t.name]))}
+          {select('campaignStatus', 'Tất cả trạng thái', Object.entries(campaignStatusLabels))}
+        </div>
+      </Card>
+
+      {sideError && <Alert tone="bad" title="Không tải được dữ liệu">{sideError}</Alert>}
+      {loading && <p className="text-sm text-mute">Đang tải số liệu...</p>}
+      {!loading && error && <Alert tone="bad" title="Không tải được thống kê">{error}</Alert>}
+
+      {!loading && data && (
+        <>
+          <div className="bm-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Kpi label="Tổng phải thu" number={Number(data.totalDue)} format={formatMoney} caption={`${data.byCampaign.length} đợt thu`} icon="receipt" />
+            <Kpi label="Tổng đã thu hợp lệ" number={Number(data.totalCollected)} format={formatMoney} caption={`${data.paidCount} khoản đã nộp`} icon="wallet" />
+            <Kpi
+              label="Còn phải thu"
+              number={Number(data.outstanding)}
+              format={formatMoney}
+              caption={`${data.unpaidCount} chờ nộp, ${data.overdueCount} quá hạn`}
+              icon="calendar"
+            />
+            <Kpi label="Tỷ lệ thu phí" number={Number(data.collectionRate ?? 0)} format={formatPercent} caption="Đã thu / phải thu" icon="chart" />
+          </div>
+
+          <Card title="Phải thu và đã thu theo kỳ">
+            {chart.length ? <BarChart data={chart} /> : <EmptyState title="Không có số liệu phù hợp" />}
+          </Card>
+
+          <ReportTable
+            title="Chi tiết theo đợt thu"
+            columns={['Khoản thu', 'Kỳ', 'Phải thu', 'Đã thu', 'Còn lại', 'Tỷ lệ']}
+            rows={data.byCampaign.map((c) => [
+              c.campaignName,
+              formatPeriod(c.feePeriod),
+              formatMoney(c.totalDue),
+              formatMoney(c.totalCollected),
+              formatMoney(c.outstanding),
+              <Progress key={c.campaignId} percent={c.collectionRate} />,
+            ])}
+          />
+          <ReportTable
+            title="Công nợ theo căn hộ"
+            columns={['Căn hộ', 'Đã nộp / chờ / quá hạn', 'Phải thu', 'Đã thu', 'Còn lại']}
+            rows={data.byApartment.map((a) => [
+              a.apartmentNumber,
+              `${a.paidCount} / ${a.unpaidCount} / ${a.overdueCount}`,
+              formatMoney(a.totalDue),
+              formatMoney(a.totalCollected),
+              formatMoney(a.outstanding),
+            ])}
+          />
+        </>
+      )}
+
+      {donations && (
+        <ReportTable
+          title="Đóng góp tự nguyện (không theo bộ lọc)"
+          columns={['Đợt đóng góp', 'Số căn hộ', 'Mục tiêu', 'Đã nhận', 'Tiến độ']}
+          rows={donations.campaigns.map((d) => [
+            d.campaignName,
+            d.donationParticipantCount,
+            d.targetAmount ? formatMoney(d.targetAmount) : '—',
+            formatMoney(d.donationTotalReceived),
+            d.targetAmount ? <Progress key={d.donationCampaignId} percent={d.progressPercent} /> : '—',
+          ])}
+        />
+      )}
+    </div>
+  );
+}
+
+const moneyColumns = ['Phải thu', 'Đã thu', 'Còn lại', 'Mục tiêu', 'Đã nhận'];
+
+function ReportTable({ title, columns, rows }) {
+  const cols = columns.map((label, i) => ({
+    id: label,
+    label,
+    primary: i === 0,
+    nowrap: true,
+    align: moneyColumns.includes(label) ? 'right' : 'left',
+    className: moneyColumns.includes(label) ? 'tabular-nums' : i === 0 ? 'font-semibold' : '',
+    render: (row) => row[i],
+  }));
+  return (
+    <Card title={title}>
+      {rows.length ? (
+        <DataTable label={title} columns={cols} rows={rows} rowKey={(row) => row.map((cell) => (typeof cell === 'object' ? '' : cell)).join('|')} />
+      ) : (
+        <EmptyState title="Không có số liệu phù hợp" />
+      )}
+    </Card>
+  );
+}
+
+function Progress({ percent }) {
+  const value = Number(percent ?? 0);
+  return (
+    <span className="flex items-center gap-2">
+      <span className="inline-block h-2 w-20 overflow-hidden rounded bg-slate-200">
+        <i className="bm-grow block h-full bg-primary" style={{ width: `${Math.min(value, 100)}%` }} />
+      </span>
+      <span className="tabular-nums">{formatPercent(value)}</span>
+    </span>
+  );
+}

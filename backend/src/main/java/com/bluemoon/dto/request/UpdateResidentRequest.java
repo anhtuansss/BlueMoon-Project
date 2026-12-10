@@ -23,6 +23,10 @@ public class UpdateResidentRequest {
     @Size(max = 20, message = "Số CMND/CCCD tối đa 20 ký tự")
     private String identityNumber;
 
+    /** Mật khẩu hiện tại: bắt buộc khi cư dân đổi email (email là nơi nhận OTP đặt lại mật khẩu). */
+    @Size(max = 100, message = "Mật khẩu tối đa 100 ký tự")
+    private String currentPassword;
+
     public UpdateResidentRequest() {}
 
     public UpdateResidentRequest(String fullName, String phone, String email, String identityNumber) {
@@ -40,6 +44,9 @@ public class UpdateResidentRequest {
 
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+
+    public String getCurrentPassword() { return currentPassword; }
+    public void setCurrentPassword(String currentPassword) { this.currentPassword = currentPassword; }
 
     public String getIdentityNumber() { return identityNumber; }
     public void setIdentityNumber(String identityNumber) { this.identityNumber = identityNumber; }

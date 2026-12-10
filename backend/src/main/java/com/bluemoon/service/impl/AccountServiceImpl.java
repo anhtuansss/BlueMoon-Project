@@ -1,5 +1,8 @@
 package com.bluemoon.service.impl;
 
+import com.bluemoon.dto.account.AccountResponse;
+import com.bluemoon.dto.account.CreateAccountRequest;
+import com.bluemoon.dto.response.PageResponse;
 import com.bluemoon.entity.Account;
 import com.bluemoon.entity.AccountRole;
 import com.bluemoon.entity.Person;
@@ -7,6 +10,8 @@ import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.AccountRepository;
 import com.bluemoon.repository.PersonRepository;
 import com.bluemoon.service.AccountService;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -71,10 +76,29 @@ public class AccountServiceImpl implements AccountService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountResponse createAccount(CreateAccountRequest request, Long createdBy) {
+        Account saved = createAccount(
+                request.getPersonId(),
+                request.getUsername(),
+                request.getPassword(),
+                request.getRole(),
+                createdBy
+        );
+        return toResponse(saved);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public Account getById(Long accountId) {
         return accountRepository.findById(accountId)
                 .orElseThrow(() -> new AppException("ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản", HttpStatus.NOT_FOUND));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AccountResponse getAccountDetail(Long accountId) {
+        return toResponse(getById(accountId));
     }
 
     @Override
@@ -98,12 +122,87 @@ public class AccountServiceImpl implements AccountService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public PageResponse<AccountResponse> getAccounts(String keyword, AccountRole role, Boolean isActive, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        String term = keyword != null ? keyword.trim() : "";
+        PageRequest pageable = PageRequest.of(
+                safePage,
+                safeSize,
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("accountId"))
+        );
+        return PageResponse.from(accountRepository.searchAccounts(term, role, isActive, pageable).map(this::toResponse));
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public Account updateActiveStatus(Long accountId, boolean isActive, Long updatedBy) {
         Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new AppException("ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản", HttpStatus.NOT_FOUND));
+
+        if (!isActive) {
+            if (updatedBy != null && updatedBy.equals(accountId)) {
+                throw new AppException("CANNOT_LOCK_SELF", "Không thể tự khóa tài khoản đang đăng nhập", HttpStatus.UNPROCESSABLE_ENTITY);
+            }
+            if (account.getRole() == AccountRole.BQT
+                    && Boolean.TRUE.equals(account.getIsActive())
+                    && accountRepository.countByRoleAndIsActiveTrue(AccountRole.BQT) <= 1) {
+                throw new AppException("LAST_ACTIVE_BQT", "Không thể khóa tài khoản Ban quản trị hoạt động cuối cùng", HttpStatus.UNPROCESSABLE_ENTITY);
+            }
+        }
+
         account.setIsActive(isActive);
         account.setUpdatedBy(updatedBy);
         return accountRepository.save(account);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountResponse updateAccountStatus(Long accountId, boolean isActive, Long updatedBy) {
+        return toResponse(updateActiveStatus(accountId, isActive, updatedBy));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AccountResponse updateAccountRole(Long accountId, AccountRole newRole, Long updatedBy) {
+        if (newRole == null) {
+            throw new AppException("INVALID_ROLE", "Vai trò tài khoản không hợp lệ", HttpStatus.BAD_REQUEST);
+        }
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new AppException("ACCOUNT_NOT_FOUND", "Không tìm thấy tài khoản", HttpStatus.NOT_FOUND));
+
+        if (updatedBy != null && updatedBy.equals(accountId) && newRole != account.getRole()) {
+            throw new AppException("CANNOT_CHANGE_OWN_ROLE", "Không thể tự thay đổi vai trò của tài khoản đang đăng nhập", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        if (account.getRole() == AccountRole.BQT
+                && newRole != AccountRole.BQT
+                && Boolean.TRUE.equals(account.getIsActive())
+                && accountRepository.countByRoleAndIsActiveTrue(AccountRole.BQT) <= 1) {
+            throw new AppException("LAST_ACTIVE_BQT", "Không thể hạ vai trò của tài khoản Ban quản trị hoạt động cuối cùng", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        account.setRole(newRole);
+        account.setUpdatedBy(updatedBy);
+        return toResponse(accountRepository.save(account));
+    }
+
+    private AccountResponse toResponse(Account account) {
+        AccountResponse dto = new AccountResponse();
+        dto.setId(account.getAccountId());
+        if (account.getPerson() != null) {
+            dto.setPersonId(account.getPerson().getPersonId());
+            dto.setFullName(account.getPerson().getFullName());
+            dto.setPhone(account.getPerson().getPhone());
+            dto.setEmail(account.getPerson().getEmail());
+        }
+        dto.setUsername(account.getUsername());
+        dto.setRole(account.getRole() != null ? account.getRole().name() : null);
+        dto.setIsActive(account.getIsActive());
+        dto.setCreatedBy(account.getCreatedBy());
+        dto.setCreatedAt(account.getCreatedAt());
+        dto.setUpdatedBy(account.getUpdatedBy());
+        dto.setUpdatedAt(account.getUpdatedAt());
+        return dto;
     }
 }

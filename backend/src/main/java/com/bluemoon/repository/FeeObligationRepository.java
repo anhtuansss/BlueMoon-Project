@@ -13,6 +13,9 @@ public interface FeeObligationRepository extends JpaRepository<FeeObligation, Lo
     List<FeeObligation> findByCampaignId(Long campaignId);
     List<FeeObligation> findByCampaignIdIn(Collection<Long> campaignIds);
     List<FeeObligation> findByApartmentId(Long apartmentId);
+    /** Công nợ thuộc hộ gia đình: hộ mới vào cùng căn hộ không thấy nợ của hộ cũ. */
+    List<FeeObligation> findByHouseholdId(Long householdId);
+    Optional<FeeObligation> findByCampaignIdAndHouseholdId(Long campaignId, Long householdId);
     Optional<FeeObligation> findByCampaignIdAndApartmentId(Long campaignId, Long apartmentId);
     List<FeeObligation> findByPaymentStatus(FeeObligation.PaymentStatus paymentStatus);
 }

@@ -11,7 +11,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Mọi entity và luồng ghi F05/F06 phải chạy được trên đúng database/BlueMoonV1_schema_revised_3.sql. */
+/** Mọi entity và luồng ghi F05/F06 phải chạy được trên đúng database/BlueMoonV1_schema_revised_5.sql. */
 class SchemaMappingIntegrationTest extends IntegrationTestSupport {
 
     @Autowired
@@ -37,6 +37,7 @@ class SchemaMappingIntegrationTest extends IntegrationTestSupport {
     @Test
     void feeCampaignPaymentAndWebhookWriteToCanonicalSchema() {
         String apartmentId = apartment("A-101");
+        createHousehold(apartmentId, 60);
         String feeTypeId = String.valueOf(count(
                 "SELECT fee_type_id FROM FeeType ORDER BY default_unit_price LIMIT 1"));
         expect(get("/fee-types", staff), 200);
@@ -65,10 +66,10 @@ class SchemaMappingIntegrationTest extends IntegrationTestSupport {
         expect(post("/integrations/sepay/webhook", null, body("id", 99, "transferAmount", 5000,
                 "transferType", "in", "content", "x")), 401);
 
-        // Mock webhook (đã bật bằng cấu hình test): nội dung dài 300 ký tự bị cắt còn 255, payload gốc lưu ở raw_payload.
+        // Webhook có API key: nội dung dài 300 ký tự bị cắt còn 255, payload gốc lưu ở raw_payload.
         // Không có mã tham chiếu nên giao dịch được đối soát ngay thành UNMATCHED (không còn nằm ở RECEIVED).
-        expect(post("/integrations/sepay/mock-webhook", staff, body("transactionId", "T1", "amount", 1000,
-                "content", "x".repeat(300), "referenceCode", "REF1")), 200);
+        expect(sepayWebhook(body("id", 1, "accountNumber", SEPAY_TEST_ACCOUNT, "transferType", "in", "transferAmount", 1000,
+                "content", "x".repeat(300), "referenceCode", "REF1", "transactionDate", "2026-12-01 10:15:30")), 200);
         assertEquals(1, count("SELECT COUNT(*) FROM BankTransaction WHERE processing_status = 'UNMATCHED' "
                 + "AND CHAR_LENGTH(transfer_content) = 255 AND payment_id IS NULL"));
         assertEquals(1, count("SELECT COUNT(*) FROM BankTransaction "

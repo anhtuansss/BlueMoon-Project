@@ -22,8 +22,13 @@ public class JwtTokenProvider {
     private final long tokenValidityInMilliseconds;
 
     public JwtTokenProvider(
-            @Value("${app.jwt.secret:BlueMoonSecretKeyForJwtAuthenticationMustBeAtLeast256BitsLong}") String secret,
+            @Value("${app.jwt.secret:}") String secret,
             @Value("${app.jwt.expiration-ms:86400000}") long tokenValidityInMilliseconds) {
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException(
+                    "Chưa cấu hình APP_JWT_SECRET (tối thiểu 32 ký tự). Thêm vào backend/.env, ví dụ tạo chuỗi ngẫu nhiên bằng: "
+                            + "openssl rand -base64 48");
+        }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.tokenValidityInMilliseconds = tokenValidityInMilliseconds;
     }

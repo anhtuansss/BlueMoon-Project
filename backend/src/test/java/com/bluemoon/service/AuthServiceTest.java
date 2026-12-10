@@ -1,5 +1,6 @@
 package com.bluemoon.service;
 
+import com.bluemoon.dto.account.ChangePasswordRequest;
 import com.bluemoon.dto.request.LoginRequest;
 import com.bluemoon.dto.response.LoginResponse;
 import com.bluemoon.dto.response.UserInfoDto;
@@ -9,6 +10,7 @@ import com.bluemoon.entity.Person;
 import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.AccountRepository;
 import com.bluemoon.security.JwtTokenProvider;
+import com.bluemoon.security.LoginAttemptService;
 import com.bluemoon.security.TokenBlacklistService;
 import com.bluemoon.service.impl.AuthServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +24,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -43,7 +48,7 @@ class AuthServiceTest {
                 3600000L
         );
         tokenBlacklistService = new TokenBlacklistService();
-        authService = new AuthServiceImpl(accountRepository, passwordEncoder, jwtTokenProvider, tokenBlacklistService);
+        authService = new AuthServiceImpl(accountRepository, passwordEncoder, jwtTokenProvider, tokenBlacklistService, new LoginAttemptService());
     }
 
     @Test
@@ -120,6 +125,27 @@ class AuthServiceTest {
     }
 
     @Test
+    void login_shouldLockUsernameAfterFiveWrongAttempts() {
+        Account account = new Account();
+        account.setAccountId(1L);
+        account.setUsername("bqt.vana");
+        account.setPasswordHash(passwordEncoder.encode("bluemoon26"));
+        account.setRole(AccountRole.BQT);
+        account.setIsActive(true);
+        when(accountRepository.findByUsername("bqt.vana")).thenReturn(Optional.of(account));
+
+        for (int i = 0; i < 5; i++) {
+            AppException ex = assertThrows(AppException.class,
+                    () -> authService.login(new LoginRequest("bqt.vana", "sai-mat-khau")));
+            assertEquals("INVALID_CREDENTIALS", ex.getErrorCode());
+        }
+        // Lần thứ 6 bị khóa, kể cả khi nhập đúng mật khẩu
+        AppException locked = assertThrows(AppException.class,
+                () -> authService.login(new LoginRequest("bqt.vana", "bluemoon26")));
+        assertEquals("TOO_MANY_LOGIN_ATTEMPTS", locked.getErrorCode());
+    }
+
+    @Test
     void logout_shouldBlacklistValidToken() {
         Person person = new Person("Lê Thị Hoa", "0903334445", "hoa@bluemoon.vn", "001200000003");
         person.setPersonId(103L);
@@ -159,7 +185,7 @@ class AuthServiceTest {
         account.setIsActive(true);
 
         when(accountRepository.findByUsername("testuser")).thenReturn(Optional.of(account));
-        AuthService expiredAuthService = new AuthServiceImpl(accountRepository, passwordEncoder, expiredProvider, tokenBlacklistService);
+        AuthService expiredAuthService = new AuthServiceImpl(accountRepository, passwordEncoder, expiredProvider, tokenBlacklistService, new LoginAttemptService());
 
         LoginResponse response = expiredAuthService.login(new LoginRequest("testuser", "123456"));
         assertFalse(expiredProvider.validateToken(response.getToken()));
@@ -188,5 +214,43 @@ class AuthServiceTest {
         assertEquals("Lê Thị Hoa", userInfo.getFullName());
         assertEquals("hoa@bluemoon.vn", userInfo.getEmail());
         assertEquals("0903334445", userInfo.getPhone());
+    }
+
+    @Test
+    void changePassword_shouldValidateCurrentPasswordAndEncodeNewPassword() {
+        Account account = new Account();
+        account.setAccountId(4L);
+        account.setUsername("resident.hoa");
+        account.setPasswordHash(passwordEncoder.encode("bluemoon26"));
+        account.setRole(AccountRole.RESIDENT);
+        account.setIsActive(true);
+
+        when(accountRepository.findById(4L)).thenReturn(Optional.of(account));
+        when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ChangePasswordRequest wrongCurrent = new ChangePasswordRequest();
+        wrongCurrent.setCurrentPassword("wrongpass");
+        wrongCurrent.setNewPassword("newpass26");
+
+        AppException wrongEx = assertThrows(AppException.class, () ->
+                authService.changePassword(4L, wrongCurrent));
+        assertEquals("INVALID_CURRENT_PASSWORD", wrongEx.getErrorCode());
+        verify(accountRepository, never()).save(any(Account.class));
+
+        ChangePasswordRequest samePass = new ChangePasswordRequest();
+        samePass.setCurrentPassword("bluemoon26");
+        samePass.setNewPassword("bluemoon26");
+
+        AppException sameEx = assertThrows(AppException.class, () ->
+                authService.changePassword(4L, samePass));
+        assertEquals("PASSWORD_UNCHANGED", sameEx.getErrorCode());
+
+        ChangePasswordRequest valid = new ChangePasswordRequest();
+        valid.setCurrentPassword("bluemoon26");
+        valid.setNewPassword("newpass26");
+
+        authService.changePassword(4L, valid);
+        assertTrue(passwordEncoder.matches("newpass26", account.getPasswordHash()));
+        assertEquals(4L, account.getUpdatedBy());
     }
 }

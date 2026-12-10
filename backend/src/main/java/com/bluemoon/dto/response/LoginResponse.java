@@ -8,6 +8,15 @@ public class LoginResponse {
     private String username;
     private String role;
     private String fullName;
+    private boolean mustChangePassword;
+
+    public boolean isMustChangePassword() {
+        return mustChangePassword;
+    }
+
+    public void setMustChangePassword(boolean mustChangePassword) {
+        this.mustChangePassword = mustChangePassword;
+    }
 
     public LoginResponse() {}
 

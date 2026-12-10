@@ -1,11 +1,42 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
 
+function getStoredToken() {
+  return localStorage.getItem('token') || sessionStorage.getItem('token');
+}
+
+function clearAuthStorage() {
+  localStorage.removeItem('token');
+  localStorage.removeItem('user');
+  sessionStorage.removeItem('token');
+  sessionStorage.removeItem('user');
+}
+
+// GET giống hệt nhau đang chạy dùng chung một kết quả: không gọi máy chủ hai lần cho cùng một dữ liệu.
+// Khóa gồm cả token nên hai tài khoản không bao giờ dùng chung kết quả. Chỉ áp dụng khi không có `signal`.
+const inFlightGets = new Map();
+
+export function request(endpoint, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  if (method !== 'GET') {
+    // Sau một thao tác ghi, GET đang chạy có thể chứa dữ liệu cũ nên không dùng chung nữa.
+    inFlightGets.clear();
+    return send(endpoint, options);
+  }
+  if (options.signal) return send(endpoint, options);
+  const key = `${getStoredToken() || ''} ${endpoint}`;
+  const running = inFlightGets.get(key);
+  if (running) return running;
+  const promise = send(endpoint, options).finally(() => inFlightGets.delete(key));
+  inFlightGets.set(key, promise);
+  return promise;
+}
+
 /**
  * apiClient - Tiện ích gửi HTTP request chuẩn hóa cho toàn dự án BlueMoon
  */
-export async function request(endpoint, options = {}) {
+async function send(endpoint, options = {}) {
   const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
-  const token = localStorage.getItem('token');
+  const token = getStoredToken();
 
   const headers = {
     'Content-Type': 'application/json',
@@ -22,8 +53,7 @@ export async function request(endpoint, options = {}) {
 
   if (response.status === 401) {
     // Xử lý hết hạn token hoặc chưa đăng nhập
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearAuthStorage();
   }
 
   const data = await response.json().catch(() => null);

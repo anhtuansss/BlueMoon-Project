@@ -86,7 +86,7 @@ public class DonationCampaignController {
     }
 
     @PostMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyRole('BQT', 'NV')")
+    @PreAuthorize("hasRole('BQT')")
     public ResponseEntity<ApiResponse<DonationCampaignResponse>> cancelDonationCampaign(@PathVariable Long id) {
         DonationCampaignResponse cancelled = donationCampaignService.cancelCampaign(id);
         return ResponseEntity.ok(ApiResponse.success("Đã hủy đợt đóng góp", cancelled));

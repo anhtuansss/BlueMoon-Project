@@ -61,6 +61,11 @@ class FeeCampaignLifecycleAndTransactionTest {
 
     @InjectMocks FeeCampaignServiceImpl service;
 
+    @org.junit.jupiter.api.BeforeEach
+    void everyApartmentHasAHouseholdInThePeriod() {
+        lenient().when(apartmentQueryService.findHouseholdIdForPeriod(any(), any())).thenReturn(Optional.of(1L));
+    }
+
     private static FeeType managementFeeType() {
         FeeType ft = new FeeType();
         ft.setId(2L);
@@ -251,20 +256,20 @@ class FeeCampaignLifecycleAndTransactionTest {
     void residentCanOnlyViewCampaignsRelevantToCurrentApartment() {
         UserPrincipal resident = new UserPrincipal(3L, 3L, "cudan", "", "RESIDENT");
         when(apartmentQueryService.getCurrentApartmentForAccount(3L))
-                .thenReturn(new ResidentApartmentScope(3L, 3L, 101L));
+                .thenReturn(new ResidentApartmentScope(3L, 3L, 101L, 7L));
 
         CollectionCampaign otherCampaign = new CollectionCampaign();
         otherCampaign.setId(99L);
         otherCampaign.setFeeTypeId(2L);
         otherCampaign.setStatus(CollectionCampaign.CampaignStatus.ACTIVE);
         when(collectionCampaignRepository.findById(99L)).thenReturn(Optional.of(otherCampaign));
-        when(feeObligationRepository.findByCampaignIdAndApartmentId(99L, 101L)).thenReturn(Optional.empty());
+        when(feeObligationRepository.findByCampaignIdAndHouseholdId(99L, 7L)).thenReturn(Optional.empty());
 
         AppException forbidden = assertThrows(AppException.class, () -> service.getCampaignById(resident, 99L));
         assertEquals("RESIDENT_APARTMENT_SCOPE_FORBIDDEN", forbidden.getErrorCode());
 
         // Danh sách đợt thu trả rỗng nếu căn hộ cư dân chưa có nghĩa vụ nào
-        when(feeObligationRepository.findByApartmentId(101L)).thenReturn(List.of());
+        when(feeObligationRepository.findByHouseholdId(7L)).thenReturn(List.of());
         PageResponse<FeeCampaignResponse> page = service.getCampaignsForViewer(resident, null, null, null, 0, 20);
         assertTrue(page.items().isEmpty());
     }
@@ -333,6 +338,7 @@ class FeeCampaignLifecycleAndTransactionTest {
 
             when(ftRepo.findById(2L)).thenReturn(Optional.of(managementFeeType()));
             when(campRepo.existsByFeeTypeIdAndCyclePeriod(2L, "2026-11")).thenReturn(false);
+            when(aptQuery.findHouseholdIdForPeriod(any(), any())).thenReturn(Optional.of(1L));
             when(aptQuery.findAllActiveApartments()).thenReturn(List.of(
                     new BillableApartmentSnapshot("101", "A-101", new BigDecimal("70.50"), true)
             ));

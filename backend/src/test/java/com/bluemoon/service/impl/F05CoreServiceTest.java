@@ -25,7 +25,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -124,6 +123,8 @@ class F05CoreServiceTest {
 
         FeeObligation.PaymentStatus status = feeObligationService.recalculateAfterReversal(15L);
         assertEquals(FeeObligation.PaymentStatus.OVERDUE, status);
+        // Trạng thái lưu xuống DB bắt buộc là UNPAID (không lưu cứng OVERDUE xuống DB)
+        assertEquals(FeeObligation.PaymentStatus.UNPAID, paid.getPaymentStatus());
     }
 
     @Test

@@ -47,7 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Nền chung cho integration test F02-F04: server thật, JWT thật, MySQL thật.
  *
- * <p>Mỗi lần chạy, database test bị XÓA và dựng lại từ {@code database/BlueMoonV1_schema_revised_3.sql}.
+ * <p>Mỗi lần chạy, database test bị XÓA và dựng lại từ {@code database/BlueMoonV1_schema_revised_5.sql}.
  * Tên database bắt buộc kết thúc bằng {@code _it} để không xóa nhầm database đang dùng.
  * Test chỉ chạy khi có biến môi trường {@code BLUEMOON_IT_DB_PORT}, nếu không sẽ được bỏ qua.
  *
@@ -99,8 +99,11 @@ abstract class IntegrationTestSupport {
         registry.add("spring.datasource.password", () -> password);
         // Không cho Hibernate tự thêm cột/bảng: ánh xạ phải khớp đúng schema chuẩn
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
-        // F06: bật mock mode (tài khoản nhận giả MOCK-DEMO, không cần khóa/tài khoản thật)
-        registry.add("sepay.mock-webhook.enabled", () -> "true");
+        // F06: cấu hình SePay chỉ dùng cho test (không phải tài khoản thật)
+        registry.add("sepay.api.key", () -> SEPAY_TEST_KEY);
+        registry.add("sepay.bank.id", () -> "TESTBANK");
+        registry.add("sepay.bank.account-number", () -> SEPAY_TEST_ACCOUNT);
+        registry.add("sepay.bank.account-name", () -> "BLUEMOON TEST");
     }
 
     private static synchronized void rebuildDatabase(String serverUrl, String databaseUrl, String name,
@@ -113,7 +116,7 @@ abstract class IntegrationTestSupport {
         }
         try {
             // bỏ các lệnh trỏ vào database BlueMoonV1 để chạy script trong database test
-            String script = Files.readString(Path.of("..", "database", "BlueMoonV1_schema_revised_3.sql"), StandardCharsets.UTF_8)
+            String script = Files.readString(Path.of("..", "database", "BlueMoonV1_schema_revised_5.sql"), StandardCharsets.UTF_8)
                     .replaceAll("(?m)^(CREATE DATABASE|ALTER DATABASE|USE)\\b[^;]*;", "");
             try (Connection connection = DriverManager.getConnection(serverUrl, username, password);
                  Statement statement = connection.createStatement()) {
@@ -159,7 +162,7 @@ abstract class IntegrationTestSupport {
     /** Tạo Person + Account cùng ID và trả về JWT của tài khoản đó. */
     private String account(long id, String username, String role) {
         jdbc.update("INSERT INTO Person (person_id, full_name) VALUES (?, ?)", id, "Test " + username);
-        jdbc.update("INSERT INTO Account (account_id, person_id, username, password_hash, role) VALUES (?, ?, ?, 'x', ?)",
+        jdbc.update("INSERT INTO Account (account_id, person_id, username, password_hash, role, must_change_password) VALUES (?, ?, ?, 'x', ?, FALSE)",
                 id, id, username, role);
         return tokenProvider.generateToken(new UserPrincipal(id, id, username, "", role));
     }
@@ -177,15 +180,32 @@ abstract class IntegrationTestSupport {
         }
     }
 
+    protected static final String SEPAY_TEST_KEY = "integration-test-key";
+    protected static final String SEPAY_TEST_ACCOUNT = "0000123456789";
+
     protected Response call(String method, String path, String token, Map<String, ?> body) {
+        return send(method, path, token == null ? null : "Bearer " + token, body);
+    }
+
+    /** Gửi webhook như SePay: header "Authorization: Apikey <key>", tiền vào đúng tài khoản cấu hình. */
+    protected Response sepayWebhook(long transactionId, Object amount, String content) {
+        return sepayWebhook(body("id", transactionId, "gateway", "TESTBANK", "transactionDate", "2026-12-01 10:15:30",
+                "accountNumber", SEPAY_TEST_ACCOUNT, "transferType", "in", "transferAmount", amount, "content", content));
+    }
+
+    protected Response sepayWebhook(Map<String, ?> payload) {
+        return send("POST", "/integrations/sepay/webhook", "Apikey " + SEPAY_TEST_KEY, payload);
+    }
+
+    protected Response send(String method, String path, String authorization, Map<String, ?> body) {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path))
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json")
                 .method(method, body == null
                         ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(json(body), StandardCharsets.UTF_8));
-        if (token != null) {
-            request.header("Authorization", "Bearer " + token);
+        if (authorization != null) {
+            request.header("Authorization", authorization);
         }
         try {
             HttpResponse<String> response = http.send(request.build(),

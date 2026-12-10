@@ -59,7 +59,8 @@ public class ApartmentServiceImpl implements ApartmentService {
                                                     int page, int size) {
         PageRequest pageRequest = ResidenceSupport.pageRequest(page, size, Sort.by("apartmentNumber"));
         Long onlyApartmentId = null;
-        if (ResidenceSupport.isResident(viewer)) {
+        // viewer == null là lời gọi nội bộ (báo cáo F07), không phải request của người dùng
+        if (viewer != null && ResidenceSupport.isResident(viewer)) {
             onlyApartmentId = currentApartmentId(viewer);
             if (onlyApartmentId == null) {
                 // Không được để null lọt xuống truy vấn vì null nghĩa là "không lọc"

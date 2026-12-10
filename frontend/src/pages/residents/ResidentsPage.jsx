@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Badge, Button, Card, Drawer, Field, inputClass, PageHeader, Toast, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Drawer, Field, inputClass, PageHeader, Tabs, Toast, useToast, FilterBar, SearchInput } from '../../components/ui'
 import { apartmentService } from '../../services/apartmentService'
 import { authService } from '../../services/authService'
 import { ApartmentMembers, DetailRows, ErrorState, FormModal, LoadingState, PagedTable, ResidenceHistory, SearchPicker } from '../apartments/ListParts'
@@ -17,18 +17,14 @@ export function ResidentsPage() {
 
 function StaffResidents() {
   const [tab, setTab] = useState('households')
-  const tabClass = name => `rounded-ui px-4 py-2 text-sm font-semibold ${tab === name ? 'bg-soft text-soft-ink' : 'text-mute'}`
-  return <div className="space-y-4">
-    <div className="flex w-fit gap-1 rounded-ui border border-line bg-surface p-1">
-      <button onClick={() => setTab('households')} className={tabClass('households')}>Hộ gia đình</button>
-      <button onClick={() => setTab('residents')} className={tabClass('residents')}>Cư dân</button>
-    </div>
-    {tab === 'households' ? <Households /> : <Residents />}
+  return <div className="space-y-5">
+    <Tabs value={tab} onChange={setTab} items={[{ id: 'households', label: 'Hộ gia đình' }, { id: 'residents', label: 'Cư dân' }]} />
+    <div key={tab} className="bm-fade">{tab === 'households' ? <Households /> : <Residents />}</div>
   </div>
 }
 
 function SearchBar({ list, placeholder }) {
-  return <Card><div className="p-4"><input aria-label={placeholder} value={list.query} onChange={event => list.setQuery(event.target.value)} className={inputClass} placeholder={placeholder} /></div></Card>
+  return <FilterBar><SearchInput value={list.query} onChange={list.setQuery} placeholder={placeholder} /></FilterBar>
 }
 
 function Households() {
@@ -82,17 +78,17 @@ function Households() {
         { label: 'Thành viên', render: row => row.memberCount },
         { label: 'Trạng thái', render: row => <Badge value={householdStatus(row)} /> },
       ]} />
-    <Drawer open={!!selected} title="Thông tin hộ gia đình" onClose={() => setSelected(null)}>
+    <Drawer open={!!selected} title="Thông tin hộ gia đình" onClose={() => setSelected(null)}
+      footer={selected && selected.isActive && selected.apartmentId && <>
+        <Button onClick={() => setAdding(true)}>+ Thêm thành viên</Button>
+        <Button variant="secondary" onClick={() => setEditing(true)}>Chỉnh sửa</Button>
+        <Button variant="ghost" className="ml-auto !text-bad hover:!bg-bad-soft" onClick={() => setLeaving({})}>Cả hộ chuyển đi</Button>
+      </>}>
       {selected && <div className="space-y-5">
         <DetailRows rows={[['Tên hộ', selected.householdName], ['Căn hộ', selected.apartmentNumber], ['Số điện thoại liên hệ', selected.contactPhone], ['Số thành viên', String(selected.memberCount)]]} />
         {selected.apartmentId
           ? <ApartmentMembers apartmentId={selected.apartmentId} version={version} fetchMembers={apartmentService.getApartmentResidents} onRemove={person => setLeaving({ person })} />
           : <p className="text-sm text-mute">Hộ hiện không ở căn hộ nào.</p>}
-        {selected.isActive && selected.apartmentId && <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setAdding(true)}>+ Thêm thành viên</Button>
-          <Button variant="secondary" onClick={() => setEditing(true)}>Chỉnh sửa</Button>
-          <Button variant="danger" onClick={() => setLeaving({})}>Cả hộ chuyển đi</Button>
-        </div>}
         <HouseholdHistory householdId={selected.householdId} version={version} />
       </div>}
     </Drawer>
@@ -113,9 +109,9 @@ function HouseholdHistory({ householdId, version }) {
     {loading && <LoadingState />}
     {error && <ErrorState message={error} onRetry={reload} />}
     {data && <>
-      <p className="text-xs font-semibold uppercase text-mute">Căn hộ</p>
+      <p className="text-sm font-semibold text-mute">Căn hộ</p>
       {data.apartments.length ? rows(data.apartments, 'apartmentId', 'apartmentNumber') : <p className="text-sm text-mute">Chưa có.</p>}
-      <p className="text-xs font-semibold uppercase text-mute">Thành viên</p>
+      <p className="text-sm font-semibold text-mute">Thành viên</p>
       {data.members.length ? rows(data.members, 'personId', 'fullName') : <p className="text-sm text-mute">Chưa có.</p>}
     </>}
   </section>
@@ -240,10 +236,10 @@ function Residents() {
         { label: 'Email', render: row => row.email || '—' },
         { label: 'CMND/CCCD', render: row => row.identityNumber || '—' },
       ]} />
-    <Drawer open={!!selected} title="Hồ sơ cư dân" onClose={() => setSelected(null)}>
+    <Drawer open={!!selected} title="Hồ sơ cư dân" onClose={() => setSelected(null)}
+      footer={selected && <Button onClick={() => setEditing(selected)}>Chỉnh sửa hồ sơ</Button>}>
       {selected && <div className="space-y-5">
         <DetailRows rows={[['Họ và tên', selected.fullName], ['Số điện thoại', selected.phone], ['Email', selected.email], ['CMND/CCCD', selected.identityNumber]]} />
-        <Button onClick={() => setEditing(selected)}>Chỉnh sửa hồ sơ</Button>
         <ResidenceHistory filter={{ personId: selected.personId }} show="apartment" fetchChanges={apartmentService.getResidenceChanges} />
       </div>}
     </Drawer>

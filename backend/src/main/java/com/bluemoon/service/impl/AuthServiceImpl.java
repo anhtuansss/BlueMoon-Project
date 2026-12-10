@@ -1,5 +1,6 @@
 package com.bluemoon.service.impl;
 
+import com.bluemoon.dto.account.ChangePasswordRequest;
 import com.bluemoon.dto.request.LoginRequest;
 import com.bluemoon.dto.response.LoginResponse;
 import com.bluemoon.dto.response.UserInfoDto;
@@ -7,6 +8,7 @@ import com.bluemoon.entity.Account;
 import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.AccountRepository;
 import com.bluemoon.security.JwtTokenProvider;
+import com.bluemoon.security.LoginAttemptService;
 import com.bluemoon.security.TokenBlacklistService;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.AuthService;
@@ -24,28 +26,35 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
     private final TokenBlacklistService tokenBlacklistService;
+    private final LoginAttemptService loginAttemptService;
 
     public AuthServiceImpl(AccountRepository accountRepository,
                            PasswordEncoder passwordEncoder,
                            JwtTokenProvider tokenProvider,
-                           TokenBlacklistService tokenBlacklistService) {
+                           TokenBlacklistService tokenBlacklistService,
+                           LoginAttemptService loginAttemptService) {
         this.accountRepository = accountRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.loginAttemptService = loginAttemptService;
     }
 
     @Override
     @Transactional(readOnly = true)
     public LoginResponse login(LoginRequest request) {
         String username = request.getUsername() != null ? request.getUsername().trim() : "";
+        loginAttemptService.assertNotLocked(username);
 
         Account account = accountRepository.findByUsername(username)
-                .orElseThrow(() -> new AppException(
-                        "INVALID_CREDENTIALS",
-                        "Tên đăng nhập hoặc mật khẩu không chính xác",
-                        HttpStatus.UNAUTHORIZED
-                ));
+                .orElseThrow(() -> {
+                    loginAttemptService.recordFailure(username);
+                    return new AppException(
+                            "INVALID_CREDENTIALS",
+                            "Tên đăng nhập hoặc mật khẩu không chính xác",
+                            HttpStatus.UNAUTHORIZED
+                    );
+                });
 
         if (!Boolean.TRUE.equals(account.getIsActive())) {
             throw new AppException(
@@ -56,12 +65,14 @@ public class AuthServiceImpl implements AuthService {
         }
 
         if (!passwordEncoder.matches(request.getPassword(), account.getPasswordHash())) {
+            loginAttemptService.recordFailure(username);
             throw new AppException(
                     "INVALID_CREDENTIALS",
                     "Tên đăng nhập hoặc mật khẩu không chính xác",
                     HttpStatus.UNAUTHORIZED
             );
         }
+        loginAttemptService.recordSuccess(username);
 
         Long personId = account.getPerson() != null ? account.getPerson().getPersonId() : null;
         String fullName = account.getPerson() != null ? account.getPerson().getFullName() : account.getUsername();
@@ -77,7 +88,7 @@ public class AuthServiceImpl implements AuthService {
 
         String token = tokenProvider.generateToken(principal);
 
-        return new LoginResponse(
+        LoginResponse response = new LoginResponse(
                 token,
                 account.getAccountId(),
                 personId,
@@ -85,6 +96,8 @@ public class AuthServiceImpl implements AuthService {
                 roleName,
                 fullName
         );
+        response.setMustChangePassword(Boolean.TRUE.equals(account.getMustChangePassword()));
+        return response;
     }
 
     @Override
@@ -130,5 +143,45 @@ public class AuthServiceImpl implements AuthService {
             Date expiration = tokenProvider.getExpirationDateFromToken(token);
             tokenBlacklistService.blacklistToken(token, expiration);
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void changePassword(Long accountId, ChangePasswordRequest request) {
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new AppException(
+                        "ACCOUNT_NOT_FOUND",
+                        "Không tìm thấy thông tin tài khoản",
+                        HttpStatus.NOT_FOUND
+                ));
+
+        if (!Boolean.TRUE.equals(account.getIsActive())) {
+            throw new AppException(
+                    "ACCOUNT_LOCKED",
+                    "Tài khoản đã bị khóa hoặc ngừng hoạt động",
+                    HttpStatus.FORBIDDEN
+            );
+        }
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), account.getPasswordHash())) {
+            throw new AppException(
+                    "INVALID_CURRENT_PASSWORD",
+                    "Mật khẩu hiện tại không chính xác",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        if (passwordEncoder.matches(request.getNewPassword(), account.getPasswordHash())) {
+            throw new AppException(
+                    "PASSWORD_UNCHANGED",
+                    "Mật khẩu mới phải khác mật khẩu hiện tại",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        account.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        account.setMustChangePassword(false);
+        account.setUpdatedBy(accountId);
+        accountRepository.save(account);
     }
 }

@@ -6,7 +6,7 @@ import java.time.LocalDateTime;
 
 /**
  * Lịch sử thay đổi nghĩa vụ phí bắt buộc (Module F05 - Long sở hữu).
- * Khớp bảng FeeObligationHistory trong BlueMoonV1_schema_revised_3.sql.
+ * Khớp bảng FeeObligationHistory trong BlueMoonV1_schema_revised_5.sql.
  */
 @Entity
 @Table(name = "FeeObligationHistory")

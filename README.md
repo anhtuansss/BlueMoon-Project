@@ -155,16 +155,27 @@ Mở `.env` và đổi `MYSQL_ROOT_PASSWORD` (và `MYSQL_PORT` nếu cổng 3306
 docker compose up -d
 ```
 
-Lần đầu (volume còn trống) MySQL tự chạy `database/BlueMoonV1_schema_revised_3.sql` rồi nạp dữ liệu demo
+Lần đầu (volume còn trống) MySQL tự chạy `database/BlueMoonV1_schema_revised_5.sql` rồi nạp dữ liệu demo
 `database/seed/demo_seed.sql`. Muốn xóa sạch và dựng lại từ đầu: `docker compose down -v` rồi `docker compose up -d`.
+DB cũ đang ở schema r3 thì nâng cấp bằng `database/migrations/r3_to_r5.sql`.
 
-Tài khoản demo (mật khẩu chung `bluemoon26`, trùng bộ seed của F01, chỉ để chạy thử ở máy local): `bqt.nguyenvan` (BQT), `nv.tranbinh` (NV), `resident.lehoa` và `resident.phamminh` (RESIDENT).
-Căn hộ demo A-101, A-102, A-201. Loại phí do backend tự tạo khi khởi động.
+**Tài khoản demo** (chỉ dùng ở máy local, không cần đổi mật khẩu khi đăng nhập lần đầu):
 
-**Cách B: tự cài MySQL.** Tạo database và bảng bằng script chuẩn (script này không có dữ liệu demo):
+| Vai trò | Tên đăng nhập | Mật khẩu | Email |
+|---|---|---|---|
+| Ban quản trị (BQT) | `bqt.khanh` | `bluemoon26` | khanh.tranquoc@example.com |
+| Nhân viên (NV) | `nv.thuha` | `bluemoon26` | ha.nguyenthithu@example.com |
+| Cư dân (căn A-101) | `cudan.hoang` | `bluemoon26` | hoang.leminh@example.com |
+
+Dữ liệu demo là giả lập (email dùng tên miền `@example.com`): 8 căn hộ, 7 hộ, 20 người; đợt thu Phí quản lý và
+Phí dịch vụ tháng 10, 11, 12/2026 (tháng 10 đã thu đủ, tháng 11 còn 3 khoản quá hạn, tháng 12 đang thu; hộ A-101
+còn nợ 2 khoản tháng 12); 3 quỹ đóng góp; thông báo và khiếu nại của tài khoản cư dân.
+
+**Cách B: tự cài MySQL.** Tạo database và bảng bằng script chuẩn, rồi (tùy chọn) nạp dữ liệu demo:
 
 ```bash
-mysql -u root -p < database/BlueMoonV1_schema_revised_3.sql
+mysql -u root -p < database/BlueMoonV1_schema_revised_5.sql
+mysql -u root -p --default-character-set=utf8mb4 < database/seed/demo_seed.sql
 ```
 
 Backend không tự tạo hay sửa bảng; tên bảng và cột trong code khớp nguyên văn với script này.
@@ -182,12 +193,16 @@ Backend sử dụng các biến môi trường sau:
 | `DB_USERNAME` | `root` | Tài khoản MySQL |
 | `DB_PASSWORD` | Trống | Mật khẩu MySQL |
 | `JPA_DDL_AUTO` | `none` | Giữ `none` hoặc `validate`, schema do script SQL quản lý |
+| `APP_JWT_SECRET` | Không có, bắt buộc | Khóa ký JWT, tối thiểu 32 ký tự |
+| `SEPAY_*` | Trống | Cấu hình thanh toán QR, xem mục 4.5 |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `APP_MAIL_FROM` | Trống | SMTP gửi OTP quên mật khẩu. Để trống `MAIL_HOST` khi demo |
+| `APP_MAIL_LOG_OTP` | `true` | Ghi OTP vào log backend (dùng khi demo không có SMTP); đặt `false` khi gửi mail thật |
 
 Sao chép `backend/.env.example` thành `backend/.env` và điền giá trị (khớp với `.env` ở thư mục gốc nếu dùng Docker).
 Chạy backend từ thư mục `backend` thì file `backend/.env` được đọc tự động; biến môi trường của hệ điều hành/IDE vẫn được ưu tiên hơn.
 Các biến `SEPAY_*` xem mục 4.5.
 
-**JWT:** backend có sẵn một secret mặc định chỉ để chạy local. Khi triển khai thật bắt buộc đặt `APP_JWT_SECRET` riêng (tối thiểu 32 ký tự, không commit).
+**JWT:** bắt buộc đặt `APP_JWT_SECRET` trong `backend/.env` (tối thiểu 32 ký tự, mỗi môi trường một giá trị riêng, không commit); thiếu thì backend không khởi động. Tạo nhanh: `openssl rand -base64 48`.
 
 Không commit thông tin đăng nhập database hoặc credentials lên Git.
 
@@ -247,17 +262,27 @@ Frontend mặc định chạy tại:
 
 ---
 
-### 4.5. Demo thanh toán giả lập (SePay Mock Mode)
+### 4.5. Thanh toán QR qua SePay
 
-Không cần tài khoản ngân hàng, API key SePay hay webhook thật. Trong `backend/.env` đặt `SEPAY_MOCK_ENABLED=true`, chạy lại backend, đăng nhập `nv` hoặc `bqt`:
+Thanh toán QR dùng tài khoản ngân hàng thật nối với SePay (không còn chế độ giả lập). Trong `backend/.env` đặt:
 
-1. Tạo đợt thu phí (trang Phí & Đợt thu) để sinh công nợ cho các căn hộ.
-2. Vào trang **Thu tiền**, bấm **Thanh toán QR & Test** ở một khoản phí. QR hiển thị nhãn **KHÔNG THANH TOÁN THẬT**, không có số tài khoản.
-3. Ở bảng bên phải, chọn kịch bản: gửi đúng (thành công), **sai số tiền** (INVALID), **sai nội dung** (UNMATCHED), **giao dịch trùng** (bị từ chối, không ghi nhận lần hai).
-4. Mọi kịch bản đi qua đúng logic đối soát thật: tạo/cập nhật `BankTransaction`, `PaymentRequest`, `Payment` và công nợ `FeeObligation`. BQT có thể **đảo phiếu thu** trong chi tiết phiếu, công nợ quay lại chưa nộp.
+| Biến | Ý nghĩa |
+|---|---|
+| `SEPAY_BANK_ID` | Mã ngân hàng theo VietQR, ví dụ `MBBank`, `VCB`, `TPBank` |
+| `SEPAY_BANK_ACCOUNT_NUMBER` | Số tài khoản nhận tiền (hoặc số tài khoản ảo VA nếu ngân hàng dùng VA) |
+| `SEPAY_BANK_ACCOUNT_NAME` | Tên chủ tài khoản, in trên mã QR |
+| `SEPAY_API_KEY` | API key đặt ở mục cấu hình webhook của SePay |
+| `SEPAY_QR_TIMEOUT_MINUTES` | Thời hạn của một mã QR (mặc định 30) |
 
-An toàn: mock mặc định **tắt**; endpoint `/api/v1/integrations/sepay/mock-webhook` chỉ nhận BQT/NV đã đăng nhập; backend từ chối khởi động nếu bật mock cùng profile `prod`.
-Khi nhận webhook SePay thật, tắt mock và đặt `SEPAY_API_KEY`, `SEPAY_BANK_ACCOUNT_NUMBER`, `SEPAY_BANK_ACCOUNT_NAME` (không commit các giá trị này).
+Thiếu số/tên tài khoản thì không tạo được QR (lỗi `SEPAY_NOT_CONFIGURED`); thiếu API key thì mọi webhook bị từ chối (401).
+
+Cấu hình bên SePay (my.sepay.vn > Webhooks > Thêm webhook):
+
+1. Sự kiện: **Có tiền vào**. Kiểu chứng thực: **API Key**, điền đúng giá trị `SEPAY_API_KEY`.
+2. URL nhận: `https://<địa-chỉ-public>/api/v1/integrations/sepay/webhook`. SePay không gọi được `localhost`, nên khi chạy trên máy cá nhân cần mở đường hầm, ví dụ `cloudflared tunnel --url http://localhost:8080` hoặc `ngrok http 8080`, rồi dùng địa chỉ https nó cấp.
+3. Thử: vào trang **Thanh toán**, mở QR của một khoản phí, chuyển đúng số tiền với nội dung là mã tham chiếu (`BM...`). Khung QR tự chuyển sang "Đã nhận tiền" khi SePay báo về; giao dịch xem ở tab **Giao dịch ngân hàng**.
+
+Giao dịch sai số tiền, sai tài khoản hoặc QR đã hết hạn được lưu là `INVALID`; không có mã tham chiếu là `UNMATCHED`. BQT/NV xử lý tay các giao dịch này. SePay gửi lại cùng giao dịch thì chỉ ghi nhận một lần. BQT có thể **hủy phiếu thu** trong chi tiết phiếu, công nợ quay lại chưa nộp.
 
 Chạy test tích hợp (cần MySQL, tự dựng DB `bluemoon_it` riêng, không đụng DB demo):
 

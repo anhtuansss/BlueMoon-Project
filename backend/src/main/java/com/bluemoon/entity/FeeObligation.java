@@ -19,6 +19,10 @@ public class FeeObligation {
     @Column(name = "campaign_id", nullable = false)
     private Long campaignId;
 
+    /** Hộ gia đình đang ở căn hộ trong kỳ phí (schema revised_5: FeeObligation.household_id). */
+    @Column(name = "household_id", nullable = false)
+    private Long householdId;
+
     @Column(name = "apartment_id", nullable = false)
     private Long apartmentId;
 
@@ -58,6 +62,9 @@ public class FeeObligation {
 
     public Long getCampaignId() { return campaignId; }
     public void setCampaignId(Long campaignId) { this.campaignId = campaignId; }
+
+    public Long getHouseholdId() { return householdId; }
+    public void setHouseholdId(Long householdId) { this.householdId = householdId; }
 
     public Long getApartmentId() { return apartmentId; }
     public void setApartmentId(Long apartmentId) { this.apartmentId = apartmentId; }

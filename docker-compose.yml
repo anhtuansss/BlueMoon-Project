@@ -14,7 +14,7 @@ services:
       - "${MYSQL_PORT:-3306}:3306"
     volumes:
       - bluemoon-mysql-data:/var/lib/mysql
-      - ./database/BlueMoonV1_schema_revised_3.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/BlueMoonV1_schema_revised_5.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./database/seed/demo_seed.sql:/docker-entrypoint-initdb.d/02-demo-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]

@@ -29,6 +29,10 @@ public class Account {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
+    /** TRUE với tài khoản vừa được BQT/NV cấp: người dùng phải tự đặt mật khẩu mới ở lần đăng nhập đầu. */
+    @Column(name = "must_change_password", nullable = false)
+    private Boolean mustChangePassword = true;
+
     @Column(name = "created_by")
     private Long createdBy;
 
@@ -90,6 +94,14 @@ public class Account {
 
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
+    }
+
+    public Boolean getMustChangePassword() {
+        return mustChangePassword;
+    }
+
+    public void setMustChangePassword(Boolean mustChangePassword) {
+        this.mustChangePassword = mustChangePassword;
     }
 
     public AccountRole getRole() {

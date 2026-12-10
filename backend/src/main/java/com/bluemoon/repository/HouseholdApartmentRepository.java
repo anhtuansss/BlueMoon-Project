@@ -29,6 +29,18 @@ public interface HouseholdApartmentRepository extends JpaRepository<HouseholdApa
     boolean existsOverlapForApartment(@Param("apartmentId") Long apartmentId,
                                       @Param("startDate") LocalDate startDate);
 
+    /** Các hộ có thời gian ở căn hộ giao với khoảng [periodStart, periodEnd], hộ mới nhất trước. */
+    @Query("""
+            SELECT ha.household.householdId FROM HouseholdApartment ha
+            WHERE ha.apartment.apartmentId = :apartmentId
+              AND ha.startDate <= :periodEnd
+              AND (ha.endDate IS NULL OR ha.endDate >= :periodStart)
+            ORDER BY ha.startDate DESC, ha.assignmentId DESC
+            """)
+    List<Long> findHouseholdIdsInPeriod(@Param("apartmentId") Long apartmentId,
+                                        @Param("periodStart") LocalDate periodStart,
+                                        @Param("periodEnd") LocalDate periodEnd);
+
     List<HouseholdApartment> findByHousehold_HouseholdIdOrderByStartDateDescAssignmentIdDesc(Long householdId);
 
     @EntityGraph(attributePaths = "household")
