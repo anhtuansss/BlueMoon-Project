@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Alert, Card, EmptyState, inputClass, Kpi, PageHeader } from '../../components/ui';
+import { Alert, Button, Card, EmptyState, inputClass, Kpi, PageHeader } from '../../components/ui';
 import { BarChart } from '../../components/ui/BarChart';
 import { DataTable } from '../../components/ui/DataTable';
+import { errorText } from '../apartments/listUtils';
+import { authService } from '../../services/authService';
 import { feeService } from '../../services/feeService';
 import { reportService } from '../../services/reportService';
 import { campaignStatusLabels, formatMoney, formatPercent, formatPeriod, toChartData } from './reportFormat';
@@ -16,6 +18,28 @@ export function ReportsPage() {
   const [feeTypes, setFeeTypes] = useState([]);
   const [donations, setDonations] = useState(null);
   const [sideError, setSideError] = useState('');
+  const [exporting, setExporting] = useState('');
+  const [exportError, setExportError] = useState('');
+  const canExport = ['BQT', 'NV'].includes(authService.getUserRole());
+
+  const exportFile = async (format) => {
+    setExporting(format);
+    setExportError('');
+    try {
+      const blob = await reportService.exportFeeReport(format, filters);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      // Cùng tên với Content-Disposition của backend (header này không được CORS cho đọc).
+      link.download = `bao-cao-thu-phi-${new Date().toLocaleDateString('sv-SE').replaceAll('-', '')}.${format}`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(errorText(err));
+    } finally {
+      setExporting('');
+    }
+  };
 
   const key = JSON.stringify(filters);
   const loading = result.key !== key;
@@ -33,7 +57,7 @@ export function ReportsPage() {
         if (!Object.values(query).some(Boolean)) setPeriods(summary.byPeriod.map((p) => p.feePeriod).reverse());
       })
       .catch((err) => {
-        if (active) setResult({ key, data: null, error: err.message || 'Không thể tải thống kê.' });
+        if (active) setResult({ key, data: null, error: errorText(err) });
       });
     return () => {
       active = false;
@@ -41,7 +65,7 @@ export function ReportsPage() {
   }, [key]);
 
   useEffect(() => {
-    const fail = (err) => setSideError(err.message || 'Không thể tải đủ dữ liệu.');
+    const fail = (err) => setSideError(errorText(err));
     feeService.getFeeTypes(true).then(setFeeTypes).catch(fail);
     reportService.getDonationSummary().then(setDonations).catch(fail);
   }, []);
@@ -64,7 +88,23 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Thống kê thu phí" description="Tổng hợp tình hình phải thu, đã thu và còn phải thu theo kỳ." />
+      <PageHeader
+        title="Thống kê thu phí"
+        description="Tổng hợp tình hình phải thu, đã thu và còn phải thu theo kỳ."
+        actions={
+          canExport && (
+            <>
+              <Button variant="secondary" disabled={Boolean(exporting)} onClick={() => exportFile('xlsx')}>
+                {exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel'}
+              </Button>
+              <Button variant="secondary" disabled={Boolean(exporting)} onClick={() => exportFile('pdf')}>
+                {exporting === 'pdf' ? 'Đang xuất...' : 'Xuất PDF'}
+              </Button>
+            </>
+          )
+        }
+      />
+      {exportError && <Alert tone="bad" title="Không xuất được báo cáo">{exportError}</Alert>}
       <Card>
         <div className="grid gap-3 p-4 sm:grid-cols-3">
           {select('feePeriod', 'Tất cả kỳ thu', periods.map((p) => [p, formatPeriod(p)]))}

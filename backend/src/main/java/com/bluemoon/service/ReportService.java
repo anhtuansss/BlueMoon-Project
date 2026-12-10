@@ -21,6 +21,14 @@ public interface ReportService {
             String campaignStatus
     );
 
+    /** Dữ liệu xuất file, cùng bộ lọc với {@link #getMandatoryFeeSummary}. */
+    FeeReportExportData getFeeReportExportData(
+            UserPrincipal viewer,
+            String feePeriod,
+            Long feeTypeId,
+            String campaignStatus
+    );
+
     PageResponse<FeeObligationReportItemDto> getMandatoryFeeObligations(
             UserPrincipal viewer,
             String feePeriod,

@@ -56,6 +56,9 @@ async function send(endpoint, options = {}) {
     clearAuthStorage();
   }
 
+  // Tải file (options.blob): thành công trả Blob; lỗi vẫn đọc JSON bên dưới để lấy thông báo.
+  if (options.blob && response.ok) return response.blob();
+
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {

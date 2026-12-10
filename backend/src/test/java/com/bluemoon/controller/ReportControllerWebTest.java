@@ -10,6 +10,7 @@ import com.bluemoon.security.JwtTokenProvider;
 import com.bluemoon.security.TokenBlacklistService;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ReportService;
+import com.bluemoon.service.report.FeeReportExporter;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,9 +30,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -41,7 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         JwtAuthenticationFilter.class,
         JwtTokenProvider.class,
         TokenBlacklistService.class,
-        GlobalExceptionHandler.class
+        GlobalExceptionHandler.class,
+        FeeReportExporter.class
 })
 class ReportControllerWebTest {
 
@@ -82,6 +86,37 @@ class ReportControllerWebTest {
         mockMvc.perform(get("/api/v1/reports/dashboard")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/reports/mandatory-fees/summary")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/me/financial-summary")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void feeExportIsOnlyForBqtAndNvAndReturnsNonEmptyFileWithAsciiFilename() throws Exception {
+        when(reportService.getFeeReportExportData(any(), eq("2026-10"), eq(1L), eq("ACTIVE")))
+                .thenReturn(new FeeReportExportData(List.of(
+                        new FeeReportExportData.Row("Hộ Nguyễn Văn An", "A-101", "Phí quản lý", "2026-10",
+                                new BigDecimal("420000"), "OVERDUE", null)),
+                        new BigDecimal("420000"), BigDecimal.ZERO, new BigDecimal("420000")));
+        String today = LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+        String query = "&feePeriod=2026-10&feeTypeId=1&campaignStatus=ACTIVE";
+
+        mockMvc.perform(get("/api/v1/reports/fees/export?format=xlsx" + query).header("Authorization", "Bearer " + bqtToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .andExpect(header().string("Content-Disposition",
+                        "attachment; filename=\"bao-cao-thu-phi-" + today + ".xlsx\""))
+                .andExpect(result -> assertTrue(result.getResponse().getContentAsByteArray().length > 0));
+
+        mockMvc.perform(get("/api/v1/reports/fees/export?format=pdf" + query).header("Authorization", "Bearer " + nvToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andExpect(header().string("Content-Disposition",
+                        "attachment; filename=\"bao-cao-thu-phi-" + today + ".pdf\""))
+                .andExpect(result -> assertTrue(result.getResponse().getContentAsByteArray().length > 0));
+
+        mockMvc.perform(get("/api/v1/reports/fees/export?format=pdf").header("Authorization", "Bearer " + residentToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/reports/fees/export?format=csv").header("Authorization", "Bearer " + bqtToken))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -41,6 +41,11 @@ export const reportService = {
     return apiClient.get(`/reports/donations/${donationCampaignId}/payments${toQuery(params)}`);
   },
 
+  /** format: 'xlsx' | 'pdf'; params cùng bộ lọc với getMandatoryFeeSummary. Trả về Blob. */
+  async exportFeeReport(format, params = {}) {
+    return apiClient.get(`/reports/fees/export${toQuery({ ...params, format })}`, { blob: true });
+  },
+
   // --- 2. Tự tra cứu tài chính của Cư dân (RESIDENT) ---
   async getMyFinancialSummary() {
     return apiClient.get('/me/financial-summary');

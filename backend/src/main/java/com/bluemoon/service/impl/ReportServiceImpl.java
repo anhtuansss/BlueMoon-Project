@@ -16,6 +16,7 @@ import com.bluemoon.repository.CollectionCampaignRepository;
 import com.bluemoon.repository.DonationCampaignRepository;
 import com.bluemoon.repository.FeeObligationRepository;
 import com.bluemoon.repository.FeeTypeRepository;
+import com.bluemoon.repository.HouseholdRepository;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ApartmentQueryService;
 import com.bluemoon.service.ApartmentService;
@@ -60,6 +61,7 @@ public class ReportServiceImpl implements ReportService {
     private final ApartmentQueryService apartmentQueryService;
     private final ApartmentService apartmentService;
     private final ResidentService residentService;
+    private final HouseholdRepository householdRepository;
 
     public ReportServiceImpl(CollectionCampaignRepository collectionCampaignRepository,
                              FeeObligationRepository feeObligationRepository,
@@ -68,7 +70,8 @@ public class ReportServiceImpl implements ReportService {
                              PaymentService paymentService,
                              ApartmentQueryService apartmentQueryService,
                              ApartmentService apartmentService,
-                             ResidentService residentService) {
+                             ResidentService residentService,
+                             HouseholdRepository householdRepository) {
         this.collectionCampaignRepository = collectionCampaignRepository;
         this.feeObligationRepository = feeObligationRepository;
         this.feeTypeRepository = feeTypeRepository;
@@ -77,6 +80,7 @@ public class ReportServiceImpl implements ReportService {
         this.apartmentQueryService = apartmentQueryService;
         this.apartmentService = apartmentService;
         this.residentService = residentService;
+        this.householdRepository = householdRepository;
     }
 
     @Override
@@ -171,16 +175,8 @@ public class ReportServiceImpl implements ReportService {
             Long apartmentId,
             String campaignStatus
     ) {
-        String normalizedPeriod = normalizeFeePeriod(feePeriod);
-        CollectionCampaign.CampaignStatus statusEnum = parseCampaignStatus(campaignStatus);
         LocalDate today = LocalDate.now();
-
-        List<CollectionCampaign> filteredCampaigns = collectionCampaignRepository.findAll().stream()
-                .filter(c -> normalizedPeriod == null || normalizedPeriod.equals(c.getCyclePeriod()))
-                .filter(c -> feeTypeId == null || feeTypeId.equals(c.getFeeTypeId()))
-                .filter(c -> campaignId == null || campaignId.equals(c.getId()))
-                .filter(c -> statusEnum == null || statusEnum == c.getStatus())
-                .toList();
+        List<CollectionCampaign> filteredCampaigns = filterCampaigns(feePeriod, feeTypeId, campaignId, campaignStatus);
 
         Map<Long, CollectionCampaign> filteredCampaignMap = filteredCampaigns.stream()
                 .collect(Collectors.toMap(CollectionCampaign::getId, Function.identity(), (a, b) -> a));
@@ -216,6 +212,44 @@ public class ReportServiceImpl implements ReportService {
                 byCampaign,
                 byApartment
         );
+    }
+
+    @Override
+    public FeeReportExportData getFeeReportExportData(
+            UserPrincipal viewer,
+            String feePeriod,
+            Long feeTypeId,
+            String campaignStatus
+    ) {
+        // Tổng lấy nguyên từ thống kê để file xuất luôn khớp số trên trang Thống kê.
+        MandatoryFeeSummaryReportResponse summary =
+                getMandatoryFeeSummary(viewer, feePeriod, feeTypeId, null, null, campaignStatus);
+
+        Set<Long> campaignIds = filterCampaigns(feePeriod, feeTypeId, null, campaignStatus).stream()
+                .map(CollectionCampaign::getId)
+                .collect(Collectors.toSet());
+        List<FeeObligation> obligations = feeObligationRepository.findAll().stream()
+                .filter(o -> campaignIds.contains(o.getCampaignId()))
+                .toList();
+        Map<Long, Long> householdByObligation = new HashMap<>();
+        obligations.forEach(o -> householdByObligation.put(o.getId(), o.getHouseholdId()));
+        Map<Long, String> householdNames = householdRepository.findAll().stream()
+                .collect(Collectors.toMap(h -> h.getHouseholdId(), h -> h.getHouseholdName(), (a, b) -> a));
+
+        List<PaymentResponse> payments = safeList(paymentService.getAllPayments(null, null, null, null));
+        List<FeeReportExportData.Row> rows = mapObligationReportItems(obligations, payments).stream()
+                .map(item -> new FeeReportExportData.Row(
+                        householdNames.get(householdByObligation.get(item.id())),
+                        item.apartmentNumber(),
+                        item.feeTypeName(),
+                        item.feePeriod(),
+                        item.amountDue(),
+                        item.paymentStatus(),
+                        item.paidAt()
+                ))
+                .toList();
+
+        return new FeeReportExportData(rows, summary.totalDue(), summary.totalCollected(), summary.outstanding());
     }
 
     @Override
@@ -926,6 +960,22 @@ public class ReportServiceImpl implements ReportService {
                             p.getReversedAt()
                     );
                 })
+                .toList();
+    }
+
+    private List<CollectionCampaign> filterCampaigns(
+            String feePeriod,
+            Long feeTypeId,
+            Long campaignId,
+            String campaignStatus
+    ) {
+        String normalizedPeriod = normalizeFeePeriod(feePeriod);
+        CollectionCampaign.CampaignStatus statusEnum = parseCampaignStatus(campaignStatus);
+        return collectionCampaignRepository.findAll().stream()
+                .filter(c -> normalizedPeriod == null || normalizedPeriod.equals(c.getCyclePeriod()))
+                .filter(c -> feeTypeId == null || feeTypeId.equals(c.getFeeTypeId()))
+                .filter(c -> campaignId == null || campaignId.equals(c.getId()))
+                .filter(c -> statusEnum == null || statusEnum == c.getStatus())
                 .toList();
     }
 

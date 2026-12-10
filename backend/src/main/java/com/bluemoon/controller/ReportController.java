@@ -3,12 +3,21 @@ package com.bluemoon.controller;
 import com.bluemoon.dto.report.*;
 import com.bluemoon.dto.response.ApiResponse;
 import com.bluemoon.dto.response.PageResponse;
+import com.bluemoon.exception.AppException;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ReportService;
+import com.bluemoon.service.report.FeeReportExporter;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Controller Tra cứu và thống kê tài chính (Module F07 - Long).
@@ -21,12 +30,39 @@ import org.springframework.web.bind.annotation.*;
 public class ReportController {
 
     private final ReportService reportService;
+    private final FeeReportExporter feeReportExporter;
 
-    public ReportController(ReportService reportService) {
+    public ReportController(ReportService reportService, FeeReportExporter feeReportExporter) {
         this.reportService = reportService;
+        this.feeReportExporter = feeReportExporter;
     }
 
     // ==================== 1. Báo cáo toàn chung cư (BQT / NV) ====================
+
+    @GetMapping("/reports/fees/export")
+    @PreAuthorize("hasAnyRole('BQT', 'NV')")
+    public ResponseEntity<byte[]> exportFeeReport(
+            @RequestParam String format,
+            @RequestParam(required = false) String feePeriod,
+            @RequestParam(required = false) Long feeTypeId,
+            @RequestParam(required = false) String campaignStatus,
+            @AuthenticationPrincipal UserPrincipal viewer
+    ) {
+        boolean pdf = "pdf".equalsIgnoreCase(format);
+        if (!pdf && !"xlsx".equalsIgnoreCase(format)) {
+            throw new AppException("INVALID_EXPORT_FORMAT", "format phải là xlsx hoặc pdf", HttpStatus.BAD_REQUEST);
+        }
+        FeeReportExportData data = reportService.getFeeReportExportData(viewer, feePeriod, feeTypeId, campaignStatus);
+        LocalDate today = LocalDate.now();
+        byte[] file = pdf ? feeReportExporter.toPdf(data, today) : feeReportExporter.toXlsx(data, today);
+        String filename = "bao-cao-thu-phi-" + today.format(DateTimeFormatter.BASIC_ISO_DATE) + (pdf ? ".pdf" : ".xlsx");
+        return ResponseEntity.ok()
+                .contentType(pdf
+                        ? MediaType.APPLICATION_PDF
+                        : MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString())
+                .body(file);
+    }
 
     @GetMapping("/reports/dashboard")
     @PreAuthorize("hasAnyRole('BQT', 'NV')")

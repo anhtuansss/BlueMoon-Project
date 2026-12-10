@@ -9,11 +9,13 @@ import com.bluemoon.entity.CollectionCampaign;
 import com.bluemoon.entity.DonationCampaign;
 import com.bluemoon.entity.FeeObligation;
 import com.bluemoon.entity.FeeType;
+import com.bluemoon.entity.Household;
 import com.bluemoon.exception.AppException;
 import com.bluemoon.repository.CollectionCampaignRepository;
 import com.bluemoon.repository.DonationCampaignRepository;
 import com.bluemoon.repository.FeeObligationRepository;
 import com.bluemoon.repository.FeeTypeRepository;
+import com.bluemoon.repository.HouseholdRepository;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ApartmentQueryService;
 import com.bluemoon.service.ApartmentService;
@@ -46,6 +48,7 @@ class ReportServiceImplTest {
     @Mock ApartmentQueryService apartmentQueryService;
     @Mock ApartmentService apartmentService;
     @Mock ResidentService residentService;
+    @Mock HouseholdRepository householdRepository;
 
     @InjectMocks ReportServiceImpl reportService;
 
@@ -284,6 +287,61 @@ class ReportServiceImplTest {
                 assertThrows(AppException.class, () -> reportService.getPaymentsReport(bqt, null, null, null, null, null, null, null, null, "2026-12-10", "2026-12-01", 0, 10)).getErrorCode());
         assertEquals("INVALID_PAYMENT_METHOD",
                 assertThrows(AppException.class, () -> reportService.getPaymentsReport(bqt, null, null, null, null, null, null, "CRYPTO", null, null, null, 0, 10)).getErrorCode());
+    }
+
+    @Test
+    void feeReportExportUsesSameFiltersAsSummaryAndTotalsMatchRows() {
+        when(apartmentService.getApartments(isNull(), isNull(), isNull(), eq(0), anyInt()))
+                .thenReturn(new PageResponse<>(List.of(
+                        new ApartmentDto("101", "A-101", new BigDecimal("60.00"), true),
+                        new ApartmentDto("102", "A-102", new BigDecimal("80.00"), true)
+                ), 0, 100, 2, 1));
+        when(feeTypeRepository.findAll()).thenReturn(List.of(feeType(1L, "Phí quản lý")));
+        List<CollectionCampaign> campaigns = List.of(
+                campaign(10L, 1L, "Phí quản lý T10/2026", "2026-10", LocalDate.now().minusDays(5), CollectionCampaign.CampaignStatus.ACTIVE),
+                campaign(11L, 1L, "Phí quản lý T11/2026", "2026-11", LocalDate.now().plusDays(10), CollectionCampaign.CampaignStatus.ACTIVE),
+                campaign(12L, 1L, "Phí quản lý T09 hủy", "2026-09", LocalDate.now().minusDays(30), CollectionCampaign.CampaignStatus.CANCELLED));
+        when(collectionCampaignRepository.findAll()).thenReturn(campaigns);
+        when(collectionCampaignRepository.findAllById(any())).thenReturn(campaigns);
+        FeeObligation paid = obligation(1001L, 10L, 101L, "420000", FeeObligation.PaymentStatus.PAID);
+        FeeObligation overdue = obligation(1002L, 10L, 102L, "560000", FeeObligation.PaymentStatus.UNPAID);
+        FeeObligation unpaid = obligation(1003L, 11L, 101L, "420000", FeeObligation.PaymentStatus.UNPAID);
+        FeeObligation inCancelled = obligation(1004L, 12L, 101L, "999000", FeeObligation.PaymentStatus.UNPAID);
+        paid.setHouseholdId(7L);
+        overdue.setHouseholdId(8L);
+        unpaid.setHouseholdId(7L);
+        inCancelled.setHouseholdId(7L);
+        when(feeObligationRepository.findAll()).thenReturn(List.of(paid, overdue, unpaid, inCancelled));
+        Household an = new Household("Hộ Nguyễn Văn An", null);
+        an.setHouseholdId(7L);
+        Household binh = new Household("Hộ Trần Thị Bình", null);
+        binh.setHouseholdId(8L);
+        when(householdRepository.findAll()).thenReturn(List.of(an, binh));
+        when(paymentService.getAllPayments(isNull(), isNull(), isNull(), isNull())).thenReturn(List.of(
+                payment(501L, 1001L, null, 101L, "420000", "CASH", "CONFIRMED", LocalDateTime.of(2026, 10, 15, 9, 0)),
+                payment(502L, 1002L, null, 102L, "560000", "QR", "REVERSED", LocalDateTime.of(2026, 10, 16, 10, 0))));
+
+        FeeReportExportData data = reportService.getFeeReportExportData(bqt, null, 1L, "ACTIVE");
+        MandatoryFeeSummaryReportResponse summary = reportService.getMandatoryFeeSummary(bqt, null, 1L, null, null, "ACTIVE");
+
+        assertEquals(3, data.rows().size());
+        assertEquals(new BigDecimal("1400000"), data.totalDue());
+        assertEquals(new BigDecimal("420000"), data.totalCollected());
+        assertEquals(new BigDecimal("980000"), data.outstanding());
+        assertEquals(summary.totalDue(), data.totalDue());
+        assertEquals(summary.totalCollected(), data.totalCollected());
+        assertEquals(summary.outstanding(), data.outstanding());
+        assertEquals(data.totalDue(), data.rows().stream().map(FeeReportExportData.Row::amountDue).reduce(BigDecimal.ZERO, BigDecimal::add));
+
+        FeeReportExportData.Row overdueRow = data.rows().stream()
+                .filter(r -> "A-102".equals(r.apartmentNumber())).findFirst().orElseThrow();
+        assertEquals("OVERDUE", overdueRow.status());
+        assertEquals("Hộ Trần Thị Bình", overdueRow.householdName());
+        assertNull(overdueRow.paidAt());
+        FeeReportExportData.Row paidRow = data.rows().stream()
+                .filter(r -> "PAID".equals(r.status())).findFirst().orElseThrow();
+        assertEquals(LocalDateTime.of(2026, 10, 15, 9, 0), paidRow.paidAt());
+        assertEquals("Hộ Nguyễn Văn An", paidRow.householdName());
     }
 
     private FeeType feeType(Long id, String name) {
