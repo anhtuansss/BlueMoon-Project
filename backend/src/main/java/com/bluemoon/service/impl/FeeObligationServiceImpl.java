@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -265,10 +266,17 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
         if (paymentRepository.findFirstByObligationIdAndPaymentStatus(obligationId, Payment.PaymentStatus.CONFIRMED).isPresent()) {
             throw new AppException("OBLIGATION_ALREADY_PAID", "Nghĩa vụ phí này đã có phiếu thu được xác nhận", HttpStatus.CONFLICT);
         }
-        if (paymentRequestRepository.findByObligationIdAndStatus(obligationId, PaymentRequest.RequestStatus.PENDING).isPresent()) {
-            throw new AppException("PENDING_PAYMENT_REQUEST_EXISTS",
-                    "Nghĩa vụ phí đang có yêu cầu thanh toán QR chờ xử lý, cần hủy yêu cầu đó trước khi điều chỉnh số tiền",
-                    HttpStatus.CONFLICT);
+        PaymentRequest pending = paymentRequestRepository
+                .findByObligationIdAndStatus(obligationId, PaymentRequest.RequestStatus.PENDING).orElse(null);
+        if (pending != null) {
+            if (pending.getExpiresAt().isAfter(LocalDateTime.now())) {
+                throw new AppException("PENDING_PAYMENT_REQUEST_EXISTS",
+                        "Nghĩa vụ phí đang có yêu cầu thanh toán QR chờ xử lý, cần hủy yêu cầu đó trước khi điều chỉnh số tiền",
+                        HttpStatus.CONFLICT);
+            }
+            // QR quá hạn nhưng chưa ai đổi trạng thái: đánh dấu EXPIRED như khi tạo QR mới (PaymentServiceImpl).
+            pending.setStatus(PaymentRequest.RequestStatus.EXPIRED);
+            paymentRequestRepository.save(pending);
         }
 
         BigDecimal oldAmount = obligation.getAmountDue();

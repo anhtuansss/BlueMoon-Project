@@ -94,4 +94,14 @@ class FeeObligationAdjustmentIntegrationTest extends IntegrationTestSupport {
         assertEquals(0, historyRows());
         assertEquals(amount, count("SELECT amount_due FROM FeeObligation"));
     }
+
+    @Test
+    void expiredQrStillPendingDoesNotBlockAdjustment() {
+        expect(post("/fee-obligations/" + obligationId + "/payment-requests", staff, body()), 201);
+        jdbc.update("UPDATE PaymentRequest SET created_at = '2020-01-01 00:00:00', expires_at = '2020-01-01 00:30:00'");
+
+        expect(adjust(bqt, amount + 1000, "Sửa sau khi QR hết hạn"), 200);
+        assertEquals(1, historyRows());
+        assertEquals(1, count("SELECT COUNT(*) FROM PaymentRequest WHERE status = 'EXPIRED'"));
+    }
 }
