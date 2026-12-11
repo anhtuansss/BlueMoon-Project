@@ -144,7 +144,7 @@ abstract class IntegrationTestSupport {
         jdbc.execute((ConnectionCallback<Void>) connection -> {
             try (Statement statement = connection.createStatement()) {
                 statement.execute("SET FOREIGN_KEY_CHECKS = 0");
-                for (String table : List.of("BankTransaction", "Payment", "PaymentRequest", "FeeObligation",
+                for (String table : List.of("BankTransaction", "Payment", "PaymentRequest", "FeeObligationHistory", "FeeObligation",
                         "CollectionCampaign", "DonationCampaign", "ResidenceChange", "HouseholdPerson", "HouseholdApartment",
                         "Household", "Apartment", "Account", "Person")) {
                     statement.execute("TRUNCATE TABLE " + table);

@@ -69,6 +69,14 @@ export const feeService = {
     return apiClient.get(`/fee-obligations/${obligationId}`);
   },
 
+  async adjustFeeObligationAmount(obligationId, data) {
+    return apiClient.patch(`/fee-obligations/${obligationId}/amount`, data);
+  },
+
+  async getFeeObligationHistory(obligationId) {
+    return apiClient.get(`/fee-obligations/${obligationId}/history`);
+  },
+
   // --- 3. Chiến dịch Đóng góp tự nguyện (Không sinh công nợ) ---
   async createDonationCampaign(data) {
     return apiClient.post('/donation-campaigns', data);

@@ -1,19 +1,27 @@
 package com.bluemoon.service.impl;
 
+import com.bluemoon.dto.fee.AdjustObligationAmountRequest;
 import com.bluemoon.dto.fee.FeeObligationDto;
+import com.bluemoon.dto.fee.FeeObligationHistoryDto;
 import com.bluemoon.dto.fee.PayableObligationSnapshot;
 import com.bluemoon.dto.response.BillableApartmentSnapshot;
 import com.bluemoon.dto.response.PageResponse;
 import com.bluemoon.dto.response.ResidentApartmentScope;
+import com.bluemoon.entity.Account;
 import com.bluemoon.entity.CollectionCampaign;
 import com.bluemoon.entity.FeeObligation;
+import com.bluemoon.entity.FeeObligationHistory;
 import com.bluemoon.entity.FeeType;
 import com.bluemoon.entity.Payment;
+import com.bluemoon.entity.PaymentRequest;
 import com.bluemoon.exception.AppException;
+import com.bluemoon.repository.AccountRepository;
 import com.bluemoon.repository.CollectionCampaignRepository;
+import com.bluemoon.repository.FeeObligationHistoryRepository;
 import com.bluemoon.repository.FeeObligationRepository;
 import com.bluemoon.repository.FeeTypeRepository;
 import com.bluemoon.repository.PaymentRepository;
+import com.bluemoon.repository.PaymentRequestRepository;
 import com.bluemoon.security.UserPrincipal;
 import com.bluemoon.service.ApartmentQueryService;
 import com.bluemoon.service.FeeObligationPaymentService;
@@ -22,6 +30,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -40,17 +49,26 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
     private final FeeTypeRepository feeTypeRepository;
     private final ApartmentQueryService apartmentQueryService;
     private final PaymentRepository paymentRepository;
+    private final PaymentRequestRepository paymentRequestRepository;
+    private final FeeObligationHistoryRepository feeObligationHistoryRepository;
+    private final AccountRepository accountRepository;
 
     public FeeObligationServiceImpl(FeeObligationRepository feeObligationRepository,
                                     CollectionCampaignRepository collectionCampaignRepository,
                                     FeeTypeRepository feeTypeRepository,
                                     ApartmentQueryService apartmentQueryService,
-                                    PaymentRepository paymentRepository) {
+                                    PaymentRepository paymentRepository,
+                                    PaymentRequestRepository paymentRequestRepository,
+                                    FeeObligationHistoryRepository feeObligationHistoryRepository,
+                                    AccountRepository accountRepository) {
         this.feeObligationRepository = feeObligationRepository;
         this.collectionCampaignRepository = collectionCampaignRepository;
         this.feeTypeRepository = feeTypeRepository;
         this.apartmentQueryService = apartmentQueryService;
         this.paymentRepository = paymentRepository;
+        this.paymentRequestRepository = paymentRequestRepository;
+        this.feeObligationHistoryRepository = feeObligationHistoryRepository;
+        this.accountRepository = accountRepository;
     }
 
     @Override
@@ -222,6 +240,82 @@ public class FeeObligationServiceImpl implements FeeObligationQueryService, FeeO
         List<FeeObligationDto> slice = List.copyOf(mapped.subList(fromIndex, toIndex));
 
         return new PageResponse<>(slice, safePage, safeSize, totalCount, totalPages);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public FeeObligationDto adjustAmount(Long obligationId, AdjustObligationAmountRequest request, Long changedByAccountId) {
+        FeeObligation obligation = findObligationOrThrow(obligationId);
+
+        if (obligation.getPaymentStatus() == FeeObligation.PaymentStatus.PAID) {
+            throw new AppException("OBLIGATION_ALREADY_PAID", "Nghĩa vụ phí này đã được thanh toán", HttpStatus.CONFLICT);
+        }
+        if (obligation.getPaymentStatus() != FeeObligation.PaymentStatus.UNPAID) {
+            throw new AppException("OBLIGATION_CANCELLED", "Nghĩa vụ phí này đã bị hủy", HttpStatus.CONFLICT);
+        }
+
+        CollectionCampaign campaign = collectionCampaignRepository.findById(obligation.getCampaignId())
+                .orElseThrow(() -> new AppException("CAMPAIGN_NOT_FOUND", "Không tìm thấy đợt thu phí", HttpStatus.NOT_FOUND));
+        if (campaign.getStatus() == CollectionCampaign.CampaignStatus.CANCELLED
+                || campaign.getStatus() == CollectionCampaign.CampaignStatus.CLOSED) {
+            throw new AppException("INVALID_CAMPAIGN_STATE",
+                    "Không thể điều chỉnh nghĩa vụ thuộc đợt thu đã đóng hoặc đã hủy", HttpStatus.CONFLICT);
+        }
+
+        if (paymentRepository.findFirstByObligationIdAndPaymentStatus(obligationId, Payment.PaymentStatus.CONFIRMED).isPresent()) {
+            throw new AppException("OBLIGATION_ALREADY_PAID", "Nghĩa vụ phí này đã có phiếu thu được xác nhận", HttpStatus.CONFLICT);
+        }
+        if (paymentRequestRepository.findByObligationIdAndStatus(obligationId, PaymentRequest.RequestStatus.PENDING).isPresent()) {
+            throw new AppException("PENDING_PAYMENT_REQUEST_EXISTS",
+                    "Nghĩa vụ phí đang có yêu cầu thanh toán QR chờ xử lý, cần hủy yêu cầu đó trước khi điều chỉnh số tiền",
+                    HttpStatus.CONFLICT);
+        }
+
+        BigDecimal oldAmount = obligation.getAmountDue();
+        if (oldAmount.compareTo(request.newAmountDue()) == 0) {
+            throw new AppException("AMOUNT_UNCHANGED", "Số tiền mới phải khác số tiền hiện tại", HttpStatus.BAD_REQUEST);
+        }
+
+        obligation.setAmountDue(request.newAmountDue());
+        feeObligationRepository.save(obligation);
+
+        // Chỉ đổi số tiền phải đóng, đơn giá chốt của nghĩa vụ giữ nguyên.
+        FeeObligationHistory history = new FeeObligationHistory();
+        history.setObligationId(obligationId);
+        history.setOldAmountDue(oldAmount);
+        history.setNewAmountDue(request.newAmountDue());
+        history.setOldUnitPrice(obligation.getUnitPriceSnapshot());
+        history.setNewUnitPrice(obligation.getUnitPriceSnapshot());
+        history.setReason(request.reason().trim());
+        history.setChangedByAccountId(changedByAccountId);
+        history.setResolutionStatus(FeeObligationHistory.ResolutionStatus.NOT_REQUIRED);
+        feeObligationHistoryRepository.save(history);
+
+        return mapObligations(List.of(obligation)).getFirst();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FeeObligationHistoryDto> getHistory(Long obligationId) {
+        findObligationOrThrow(obligationId);
+        List<FeeObligationHistory> rows = feeObligationHistoryRepository.findByObligationIdOrderByChangedAtDesc(obligationId);
+        Map<Long, String> usernames = accountRepository.findAllById(
+                        rows.stream().map(FeeObligationHistory::getChangedByAccountId).collect(Collectors.toSet()))
+                .stream()
+                .collect(Collectors.toMap(Account::getAccountId, Account::getUsername));
+        return rows.stream().map(h -> new FeeObligationHistoryDto(
+                String.valueOf(h.getId()),
+                String.valueOf(h.getObligationId()),
+                h.getOldAmountDue(),
+                h.getNewAmountDue(),
+                h.getOldUnitPrice(),
+                h.getNewUnitPrice(),
+                h.getReason(),
+                String.valueOf(h.getChangedByAccountId()),
+                usernames.get(h.getChangedByAccountId()),
+                h.getChangedAt(),
+                h.getResolutionStatus().name()
+        )).toList();
     }
 
     private FeeObligation.PaymentStatus parseStatusFilter(String paymentStatus) {

@@ -20,6 +20,7 @@ import { formatMoney } from '../reports/reportFormat';
 import { feeService } from '../../services/feeService';
 import { apartmentService } from '../../services/apartmentService';
 import { DonationPaymentModal } from './DonationPaymentModal';
+import { ObligationDetailModal } from './ObligationDetailModal';
 import { authService } from '../../services/authService';
 
 const formatCurrency = formatMoney;
@@ -127,6 +128,7 @@ export function FeesPage() {
   const [detailObligations, setDetailObligations] = useState([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [selectedObligation, setSelectedObligation] = useState(null);
 
   // --- Modal sửa thông tin đợt thu bắt buộc (PATCH /fee-campaigns/{id}) ---
   const [editingCampaign, setEditingCampaign] = useState(null);
@@ -1480,6 +1482,7 @@ export function FeesPage() {
                       <th className="px-3 py-2.5">Diện tích</th>
                       <th className="px-3 py-2.5">Phải thu</th>
                       <th className="px-3 py-2.5">Trạng thái</th>
+                      {isStaff && <th className="px-3 py-2.5" />}
                     </tr>
                   </thead>
                   <tbody>
@@ -1491,6 +1494,11 @@ export function FeesPage() {
                         <td className="px-3 py-2">
                           <Badge value={obligationStatusLabel(ob.paymentStatus)} />
                         </td>
+                        {isStaff && (
+                          <td className="px-3 py-2 text-right">
+                            <Button size="sm" variant="secondary" onClick={() => setSelectedObligation(ob)}>Chi tiết</Button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -1500,6 +1508,20 @@ export function FeesPage() {
           </div>
         )}
       </Drawer>
+
+      {selectedObligation && (
+        <ObligationDetailModal
+          obligation={selectedObligation}
+          isBqt={isBqt}
+          statusLabel={obligationStatusLabel}
+          onClose={() => setSelectedObligation(null)}
+          onAdjusted={(text) => {
+            setSelectedObligation(null);
+            show(text);
+            openCampaignDetails(detailCampaign);
+          }}
+        />
+      )}
 
       {donationPayment && (
         <DonationPaymentModal

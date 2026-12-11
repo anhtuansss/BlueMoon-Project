@@ -13,6 +13,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 /**
  * Controller cho Quản lý đợt thu phí và nghĩa vụ phí bắt buộc (Module F05 - Long - W1-11 & W1-12).
  */
@@ -118,5 +120,24 @@ public class FeeCampaignController {
             @AuthenticationPrincipal UserPrincipal viewer
     ) {
         return ResponseEntity.ok(ApiResponse.success(feeObligationQueryService.getObligationById(viewer, obligationId)));
+    }
+
+    @PatchMapping("/fee-obligations/{obligationId}/amount")
+    @PreAuthorize("hasRole('BQT')")
+    public ResponseEntity<ApiResponse<FeeObligationDto>> adjustFeeObligationAmount(
+            @PathVariable Long obligationId,
+            @Valid @RequestBody AdjustObligationAmountRequest request,
+            @AuthenticationPrincipal UserPrincipal viewer
+    ) {
+        FeeObligationDto adjusted = feeObligationQueryService.adjustAmount(obligationId, request, viewer.getAccountId());
+        return ResponseEntity.ok(ApiResponse.success("Đã điều chỉnh số tiền nghĩa vụ phí", adjusted));
+    }
+
+    @GetMapping("/fee-obligations/{obligationId}/history")
+    @PreAuthorize("hasAnyRole('BQT', 'NV')")
+    public ResponseEntity<ApiResponse<List<FeeObligationHistoryDto>>> getFeeObligationHistory(
+            @PathVariable Long obligationId
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(feeObligationQueryService.getHistory(obligationId)));
     }
 }
