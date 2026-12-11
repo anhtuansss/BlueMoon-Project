@@ -20,12 +20,13 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
  * Tỷ lệ đã thu vẽ thành mặt trăng tròn dần. `value` là phần trăm 0..100 (dữ liệu thật từ báo cáo).
  * Khi tải, mặt trăng đầy dần tới giá trị đó; người bật "giảm chuyển động" thấy kết quả ngay.
  */
-export function MoonGauge({ value = 0, size = 168, label }) {
+export function MoonGauge({ value = 0, size = 168, label, animated = true }) {
   const target = Math.min(Math.max(Number(value) || 0, 0), 100) / 100
-  const [shown, setShown] = useState(reducedMotion() ? target : 0)
+  const still = reducedMotion() || !animated
+  const [shown, setShown] = useState(still ? target : 0)
 
   useEffect(() => {
-    if (reducedMotion()) {
+    if (still) {
       setShown(target)
       return undefined
     }
@@ -39,7 +40,7 @@ export function MoonGauge({ value = 0, size = 168, label }) {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [target])
+  }, [target, still])
 
   return (
     <figure className="flex flex-col items-center">

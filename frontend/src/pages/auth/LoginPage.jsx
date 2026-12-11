@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Alert, Button, Field, Icon, inputClass, Modal } from '../../components/ui';
+import { Alert, Button, Field, inputClass, Modal } from '../../components/ui';
 import { MoonGauge } from '../../components/ui/MoonGauge';
 import { authService } from '../../services/authService';
 
@@ -46,13 +46,12 @@ export function LoginPage() {
     <main className="grid min-h-screen bg-canvas lg:grid-cols-2">
       <section className="relative hidden overflow-hidden bg-midnight p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="flex items-center gap-3">
-          <span className="flex size-11 items-center justify-center rounded-full bg-moon text-midnight"><Icon name="building" /></span>
+          <MoonGauge value={62} size={44} animated={false} label="Logo BlueMoon" />
           <span>
             <b className="block text-xl">BlueMoon</b>
             <small className="text-slate-400">Quản lý chung cư</small>
           </span>
         </div>
-        <div className="pointer-events-none absolute -right-24 top-[28%] opacity-90"><MoonGauge value={62} size={300} label="Hình minh họa tiến độ thu phí" /></div>
         <div className="relative max-w-lg">
           <h1 className="text-5xl leading-tight font-bold">Quản lý khoản thu minh bạch, rõ ràng.</h1>
           <p className="mt-5 max-w-md text-lg leading-8 text-slate-300">
