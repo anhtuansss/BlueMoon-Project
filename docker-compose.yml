@@ -22,5 +22,18 @@ services:
       timeout: 5s
       retries: 30
 
+  # SMTP giả cho môi trường dev: nhận mọi email (OTP quên mật khẩu) và hiện ở http://localhost:8025, không gửi ra ngoài.
+  # Backend: MAIL_HOST=localhost, MAIL_PORT=1025, MAIL_USERNAME/MAIL_PASSWORD đặt giá trị bất kỳ.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: bluemoon-mailpit
+    restart: unless-stopped
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
 volumes:
   bluemoon-mysql-data:
