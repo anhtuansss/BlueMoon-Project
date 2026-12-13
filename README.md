@@ -163,6 +163,13 @@ Lần đầu (volume còn trống) MySQL tự chạy `database/BlueMoonV1_schema
 `database/seed/demo_seed.sql`. Muốn xóa sạch và dựng lại từ đầu: `docker compose down -v` rồi `docker compose up -d`.
 DB cũ đang ở schema r3 thì nâng cấp bằng `database/migrations/r3_to_r5.sql`.
 
+**Mailpit (xem thư OTP khi demo).** `docker compose up -d` bật thêm **Mailpit**, một máy chủ SMTP giả cho môi trường dev:
+mọi email backend gửi ra đều nằm lại trong Mailpit, không gửi tới địa chỉ thật. Mở http://localhost:8025 để đọc thư OTP của
+chức năng "Quên mật khẩu" (SMTP lắng nghe ở cổng 1025, cả hai cổng chỉ mở trên `127.0.0.1`). Để backend gửi thư tới Mailpit,
+đặt trong `backend/.env`: `MAIL_HOST=localhost`, `MAIL_PORT=1025`, `MAIL_USERNAME=dev`, `MAIL_PASSWORD=dev`
+(backend luôn bật xác thực SMTP và Mailpit nhận mọi tài khoản). Thư có thể đến chậm vài giây; Mailpit giữ thư trong bộ nhớ nên
+tắt container là mất thư. Chỉ các tài khoản có email trong hồ sơ mới nhận được OTP (xem bảng tài khoản demo bên dưới).
+
 **Tài khoản demo** (chỉ dùng ở máy local, không cần đổi mật khẩu khi đăng nhập lần đầu):
 
 | Vai trò | Tên đăng nhập | Mật khẩu | Email |
@@ -338,8 +345,8 @@ hướng dẫn cuối mục 4.5 rồi chạy `.\mvnw.cmd test`.
 Các nhóm chức năng F01–F09 đã có ở cả Backend và Frontend. Frontend gọi API thật (JWT), dữ liệu lưu trong MySQL;
 không còn dùng mock data.
 
-- **Xác thực:** đăng nhập JWT, đăng xuất, đổi mật khẩu, quên mật khẩu bằng OTP qua email (khi chưa cấu hình SMTP thì
-  OTP ghi vào log backend), tùy chọn "Ghi nhớ đăng nhập".
+- **Xác thực:** đăng nhập JWT, đăng xuất, đổi mật khẩu, quên mật khẩu bằng OTP qua email (môi trường dev xem thư ở Mailpit;
+  khi chưa cấu hình SMTP thì OTP ghi vào log backend), tùy chọn "Ghi nhớ đăng nhập".
 - **Phân quyền** theo vai trò BQT, NV, Cư dân ở cả Backend và route giao diện; cư dân chỉ xem được dữ liệu của hộ mình.
 - **Thanh toán:** thu tiền mặt/chuyển khoản, mã VietQR, đối soát tự động qua webhook SePay, hủy phiếu thu (chỉ BQT).
 - **Thông báo:** gửi thông báo trong ứng dụng, nhắc phí thủ công và tự động theo lịch (08:00 hằng ngày, cấu hình ở trang
@@ -365,4 +372,4 @@ không còn dùng mock data.
 
 ### Kiểm thử
 
-Backend có 222 test (unit, web/bảo mật và test tích hợp với MySQL); xem mục 5 để chạy.
+Backend có 229 test (54 test tích hợp), gồm unit, web/bảo mật và test tích hợp với MySQL; xem mục 5 để chạy.

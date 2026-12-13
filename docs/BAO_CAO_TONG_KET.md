@@ -52,17 +52,19 @@ Ba vai trò: **BQT** (Ban quản trị), **NV** (Nhân viên), **Cư dân (RESID
 - Seed demo `database/seed/demo_seed.sql`.
 
 ## 4. Kiểm thử
-- Backend: **222 test, 0 lỗi**: 149 unit test, 26 test tầng web/bảo mật (RBAC), 47 test tích hợp với MySQL thật. Test tích hợp tự bỏ qua khi chưa đặt biến `BLUEMOON_IT_DB_PORT`.
+- Backend: **229 test (54 tích hợp), 0 lỗi**: 149 unit test, 26 test tầng web/bảo mật (RBAC), 54 test tích hợp với MySQL thật. Test tích hợp tự bỏ qua khi chưa đặt biến `BLUEMOON_IT_DB_PORT`.
 - Frontend: `npm run build` thành công.
 - Đã thử qua API: luồng OTP (đúng, sai, dùng lại), ép đổi mật khẩu, loại bỏ API đặt lại mật khẩu của nhân viên (trả 404), xem trước đợt thu theo hộ.
 
 ## 5. Hạn chế đã biết và hướng phát triển
 | # | Nội dung | Ghi chú |
 |---|----------|---------|
-| 1 | Chưa cấu hình SMTP thật. Không có SMTP thì OTP được ghi vào log backend (`[DEV]`). | Triển khai thật cần `MAIL_*` và `APP_MAIL_LOG_OTP=false`. |
+| 1 | Môi trường dev dùng Mailpit (chạy cùng `docker compose`, xem thư OTP ở http://localhost:8025); chưa thử với máy chủ email thật. Không cấu hình SMTP thì OTP được ghi vào log backend (`[DEV]`). | Triển khai thật cần `MAIL_*` và `APP_MAIL_LOG_OTP=false`. |
 | 2 | Lịch sử thanh toán của cư dân và báo cáo phía quản trị vẫn lọc theo căn hộ, chưa theo hộ. | Cần chuyển sang `household_id`. |
 | 3 | Màn Quên mật khẩu và hộp thoại ép đổi mật khẩu mới được kiểm thử bằng API, chưa có kiểm thử giao diện tự động. | |
 | 4 | Chưa có kiểm thử giao diện (E2E) tự động. | |
+| 5 | BQT/NV chưa có chức năng đặt lại mật khẩu cho cư dân; cư dân tự đặt lại bằng OTP. | `docs/SRS.md` F01 ghi BQT/NV được đặt lại mật khẩu cư dân; hiện chỉ có tự đổi mật khẩu và OTP qua email. |
+| 6 | Thông báo chỉ hiển thị trong ứng dụng, chưa gửi email (cột `emailed_at` chưa dùng). | Email hiện chỉ dùng để gửi OTP quên mật khẩu. |
 
 ## 6. Hướng dẫn chạy
 1. Ở thư mục gốc: `copy .env.example .env`, đặt `MYSQL_ROOT_PASSWORD`, rồi `docker compose up -d` (MySQL cổng 3306; lần đầu tự nạp schema r5 và seed demo).
